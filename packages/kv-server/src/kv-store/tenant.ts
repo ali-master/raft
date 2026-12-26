@@ -4,11 +4,9 @@ import {
   UnauthorizedException,
   Injectable,
   ForbiddenException,
-  
-  Controller
-  
+  Controller,
 } from "@nestjs/common";
-import type {ExecutionContext, CanActivate} from "@nestjs/common";
+import type { ExecutionContext, CanActivate } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ApiTags, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { spacePrefix, NamespaceController } from "./spaces";
@@ -59,13 +57,11 @@ export class TenantGuard implements CanActivate {
     }
   }
   canActivate(context: ExecutionContext) {
-    const request = context
-      .switchToHttp()
-      .getRequest<{
-        headers: { authorization?: string };
-        params: { namespace: string };
-        method: string;
-      }>();
+    const request = context.switchToHttp().getRequest<{
+      headers: { authorization?: string };
+      params: { namespace: string };
+      method: string;
+    }>();
     const token = /^Bearer (\S{32,512})$/i.exec(
       request.headers.authorization ?? "",
     )?.[1];
@@ -85,6 +81,7 @@ export class TenantGuard implements CanActivate {
 }
 @ApiTags("Tenants")
 @ApiBearerAuth()
+@ApiResponse({ status: 409, description: "Tenant quota exceeded" })
 @ApiResponse({ status: 401, description: "Invalid credentials" })
 @ApiResponse({ status: 403, description: "Access denied" })
 @UseGuards(TenantGuard)

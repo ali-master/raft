@@ -5,11 +5,14 @@ import {
   Get,
   Delete,
   Controller,
+  ConflictException,
   Body,
   BadRequestException,
 } from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiProperty } from "@nestjs/swagger";
 import { IsString } from "class-validator";
+import { ConfigService } from "@nestjs/config";
+import type { KVQuota } from "./kv-state-machine";
 import { KVStateMachine } from "./kv-state-machine";
 import { EncryptionService } from "../encryption/encryption.service";
 import { RaftService } from "../raft/raft.service";
@@ -32,11 +35,34 @@ export class SpaceValue {
 }
 @Injectable()
 export class KVSpaces {
+  private readonly quotas = new Map<string, KVQuota>();
   constructor(
     private readonly machine: KVStateMachine,
     private readonly encryption: EncryptionService,
     private readonly raft: RaftService,
-  ) {}
+    config: ConfigService,
+  ) {
+    const raw = config.get<string>("KV_TENANT_QUOTAS");
+    if (raw === undefined) return;
+    const quotas = JSON.parse(raw);
+    if (!Array.isArray(quotas)) throw new Error("Expected tenant quotas");
+    for (const quota of quotas) {
+      if (
+        typeof quota?.tenant !== "string" ||
+        ![quota.maxBytes, quota.maxKeys].every(
+          (n) => Number.isSafeInteger(n) && n >= 0,
+        )
+      )
+        throw new Error("Invalid tenant quota");
+      const prefix = spacePrefix("tenant", quota.tenant);
+      if (this.quotas.has(prefix)) throw new Error("Duplicate tenant quota");
+      this.quotas.set(prefix, {
+        prefix,
+        maxKeys: quota.maxKeys,
+        maxBytes: quota.maxBytes,
+      });
+    }
+  }
   async get(prefix: string, key: string) {
     const value = await this.machine.getValue(prefix + key);
     return { value: value === null ? null : this.encryption.decrypt(value) };
@@ -59,7 +85,15 @@ export class KVSpaces {
             key: name,
             value: this.encryption.encrypt(value),
           };
-    return this.machine.transact([op], (command) => this.raft.apply(command));
+    const result = await this.machine.transact(
+      [op],
+      (command) => this.raft.apply(command),
+      undefined,
+      undefined,
+      this.quotas.get(prefix),
+    );
+    if (!result.applied) throw new ConflictException("Tenant quota exceeded");
+    return result;
   }
 }
 @ApiTags("Namespaces")

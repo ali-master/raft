@@ -21,7 +21,13 @@ interface LeaseUpdate {
   renewUntil?: number;
   deadline?: number;
 }
+export interface KVQuota {
+  prefix: string;
+  maxKeys: number;
+  maxBytes: number;
+}
 interface Transaction {
+  quota?: KVQuota;
   lease?: LeaseUpdate;
   type: "TRANSACTION";
   id: string;
@@ -169,6 +175,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     submit: (command: string) => Promise<void>,
     expected?: string | number | null,
     lease?: LeaseUpdate,
+    quota?: KVQuota,
   ) {
     const id = randomUUID();
     const receipt: { applied?: boolean; revision?: number } = {};
@@ -178,7 +185,14 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     });
     try {
       await submit(
-        JSON.stringify({ type: "TRANSACTION", id, changes, expected, lease }),
+        JSON.stringify({
+          type: "TRANSACTION",
+          id,
+          changes,
+          expected,
+          lease,
+          quota,
+        }),
       );
       if (receipt.applied === undefined)
         throw new Error("Missing transaction outcome");
@@ -264,6 +278,29 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       throw new Error("Redis health check failed");
   }
 
+  private fits(write: KVOperation, quota: KVQuota) {
+    if (write.type === "DELETE") return true;
+    const { prefix, maxKeys, maxBytes } = quota;
+    if (!write.key.startsWith(prefix)) return false;
+    let count = 1;
+    let bytes =
+      Buffer.byteLength(write.key.slice(prefix.length)) +
+      Buffer.byteLength(this.encryptionService.decrypt(write.value!));
+    for (const [key, versions] of this.history) {
+      if (!key.startsWith(prefix) || key === write.key) continue;
+      const stored = versions[versions.length - 1]!.value;
+      if (stored === null) continue;
+      count++;
+      bytes +=
+        Buffer.byteLength(key.slice(prefix.length)) +
+        Buffer.byteLength(
+          this.encryptionService.decrypt(
+            this.encryptionService.decrypt(stored),
+          ),
+        );
+    }
+    return count <= maxKeys && bytes <= maxBytes;
+  }
   async apply(command: string): Promise<void> {
     const operation: KVOperation | Transaction = JSON.parse(command);
     const transaction =
@@ -279,6 +316,13 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     }
     if (!validChanges(changes) || this.revision === Number.MAX_SAFE_INTEGER)
       throw new Error("Invalid KV mutation");
+    if (
+      transaction?.quota &&
+      (changes.length !== 1 || !this.fits(changes[0]!, transaction.quota))
+    ) {
+      this.pending.get(transaction.id)?.(false);
+      return;
+    }
     if (transaction && transaction.expected !== undefined) {
       const expected = transaction.expected;
       const { value, modified } = this.at(changes[0]!.key, this.revision);

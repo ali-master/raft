@@ -95,3 +95,11 @@ Use the namespace routes under `/tenants/{namespace}/keys` for tenant-specific a
 Send `Authorization: Bearer <token>` over a protected connection. A writer can read, write and delete within its tenant. A reader can list and read. Unknown credentials return 401 and the wrong tenant or role returns 403. Tenant data is separated from public namespaces with the same name. The guard applies only to tenant routes. Keep administrative RPC, storage and other internal interfaces inaccessible to tenants. Shared infrastructure and revision counters remain visible to operators.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for access failures, same-key isolation and successful authenticated requests.
+
+## Tenant quotas
+
+Set `KV_TENANT_QUOTAS` to a JSON array such as `[{"tenant":"north","maxKeys":100,"maxBytes":65536}]` on every server. Each limit is a nonnegative safe integer. Each tenant can appear once. Unlisted tenants have no configured limit. Restart with consistent policies across leaders.
+
+Each tenant write records the policy with the command. Replicas evaluate the projected live key count and the combined UTF-8 byte length of tenant-local keys and plaintext values at apply time. A replacement excludes the old value. An over-limit write returns 409 and does not change KV state. Deletions remain available. History, ciphertext, log and snapshot overhead are outside this logical quota. The current implementation scans retained keys and decrypts the tenant's live values for each checked write. Size deployments accordingly.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify concurrent admission, Unicode byte counts, overwrites and capacity recovery.

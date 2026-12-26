@@ -45,7 +45,16 @@ describe("KV data isolation and HTTP contract", () => {
               REDIS_HOST: container.getHost(),
               REDIS_PORT: container.getMappedPort(6379),
               RAFT_NODE_ID: "kv-audit",
+              KV_TENANT_QUOTAS: JSON.stringify([
+                { tenant: "limited", maxKeys: 1, maxBytes: 5 },
+              ]),
               KV_TENANT_ACCESS: JSON.stringify([
+                {
+                  tenant: "limited",
+                  subject: "user4",
+                  role: "writer",
+                  token: "q".repeat(32),
+                },
                 {
                   tenant: "north",
                   subject: "user1",
@@ -720,11 +729,11 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("binds tenant reads and writes to authenticated identities", async () => {
     const call = (tenant: string, token: string, method = "GET") =>
-      fetch(`${baseUrl  }/tenants/${  tenant  }/keys/config`, {
+      fetch(`${baseUrl}/tenants/${tenant}/keys/config`, {
         method,
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${  token.repeat(32)}`,
+          Authorization: `Bearer ${token.repeat(32)}`,
         },
         body: method === "POST" ? JSON.stringify({ value: tenant }) : undefined,
       });
@@ -737,8 +746,27 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(await (await call("north", "r")).json()).toEqual({ value: "north" });
     expect(await (await call("south", "s")).json()).toEqual({ value: "south" });
     expect(
-      await (await fetch(`${baseUrl  }/namespaces/north/keys/config`)).json(),
+      await (await fetch(`${baseUrl}/namespaces/north/keys/config`)).json(),
     ).toEqual({ value: null });
     expect(await kv.getValue("config")).toBeNull();
+  });
+
+  it("serializes per-tenant key and byte quotas including overwrites and deletion", async () => {
+    const call = (key: string, value: string | null) =>
+      fetch(`${baseUrl  }/tenants/limited/keys/${  key}`, {
+        method: value === null ? "DELETE" : "POST",
+        headers: {
+          Authorization: `Bearer ${  "q".repeat(32)}`,
+          ...(value === null ? {} : { "Content-Type": "application/json" }),
+        },
+        body: value === null ? undefined : JSON.stringify({ value }),
+      });
+    const outcomes = await Promise.all([call("a", "۱۲"), call("b", "۱۲")]);
+    expect(outcomes.map((r) => r.status).sort()).toEqual([201, 409]);
+    const key = outcomes[0]!.status === 201 ? "a" : "b";
+    expect((await call(key, "۱۲۳")).status).toBe(409);
+    expect((await call(key, "1234")).status).toBe(201);
+    expect((await call(key, null)).status).toBe(200);
+    expect((await call("c", "")).status).toBe(201);
   });
 });
