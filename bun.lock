@@ -34,6 +34,14 @@
         "raft": "dist/cli.js",
       },
     },
+    "ecosystem/scheduler": {
+      "name": "@usex/raft-scheduler",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+        "cron": "^4.4.0",
+      },
+    },
     "ecosystem/storage-sqlite": {
       "name": "@usex/raft-storage-sqlite",
       "version": "0.0.0",
@@ -1536,6 +1544,8 @@
     "@usex/raft-nestjs-playground": ["@usex/raft-nestjs-playground@workspace:packages/nest/playground"],
 
     "@usex/raft-playground": ["@usex/raft-playground@workspace:packages/raft/playground"],
+
+    "@usex/raft-scheduler": ["@usex/raft-scheduler@workspace:ecosystem/scheduler"],
 
     "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:ecosystem/storage-sqlite"],
 

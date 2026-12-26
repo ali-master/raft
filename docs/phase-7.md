@@ -30,3 +30,19 @@ Import `TcpTransport` and construct `new TcpTransport("a", { a: { host: "127.0.0
 ## @usex/raft-transport-grpc
 
 Import `GrpcTransport` instead of TcpTransport for a gRPC cluster. Use the same ID and endpoint map format with dedicated ports. All members must agree on the transport. The package exports `grpcSchema` for the Protobuf frame, along with the same inner codecs. Supply matching gRPC channel and server credentials through the fifth constructor argument on external networks. The check starts two gRPC endpoints, exchanges a vote and closes both servers and clients.
+
+## @usex/raft-scheduler
+
+Use one `CoordinationStateMachine` per node. Pass the same instance to both the node and scheduler. The class moved to core and remains exported by Nest. Read the [coordination migration requirements](phase-3.md) before introducing its command envelope or snapshot format.
+
+```ts
+import { schedule } from "@usex/raft-scheduler";
+const stop = schedule(node, machine, {
+  name: "reconcile", expression: "0 */5 * * * *", timeZone: "UTC",
+  work: async slot => reconcile(slot), onError: console.error,
+});
+// During shutdown
+await stop();
+```
+
+Register on all nodes with matching names, time zones, synchronized clocks and expressions. Only the leader claims a slot. The replicated maximum slot suppresses duplicates after failover. A read barrier and term check precede work. Crashes can leave a claimed job unfinished. Make external writes idempotent and monitor failures. Long-running jobs skip overlapping ticks. The tests cover a real timer, duplicate claims across snapshot restoration and term changes.
