@@ -83,3 +83,9 @@ config.persistence.encryption = keys;
 WAL records use AES-256-GCM after optional compression with a random 12-byte nonce per record. Mirrored log entries use the same key set with their storage key as associated data. WAL records bind to their segment ID. Keys are copied into private fields. Unencrypted records are rejected when encryption is configured. A wrong or missing key prevents recovery. Keep backed-up keys separate from storage. This configuration does not migrate existing data. Verify recovery into a clean encrypted deployment before switching.
 
 Segment metadata, file names, hard-state adapter keys, application-owned state, RPC traffic, diagnostics and exported archives need separate protection. Never put secrets in identifiers or logs. Run `bun run --cwd packages/raft test run test/persistence/encryption.spec.ts` for configuration, wrong keys, context separation, randomized encryption and recovery with and without a WAL.
+
+### Snapshots
+
+The same `persistence.encryption` protects encoded snapshots, incremental manifests and blocks, incoming partial chunks and their resume checkpoints. The chunk offset counts plaintext bytes. Reopening an encrypted partial transfer reconstructs its current length by reading the saved chunks. Budget memory for the assembled snapshot. The ciphertext is local to each node. Use authenticated transport independently. Incremental block file names reveal repeated block hashes. Use full snapshots when revealing repeated blocks is unacceptable.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t snapshot`. The transfer test exercises plaintext and encrypted restart, checks the partial file, checkpoint, manifest and block encodings, verifies the resumed offset, then restarts again to restore the applied values.

@@ -1,15 +1,14 @@
-import { createHash } from "node:crypto";
-import { vi, it, expect, describe, afterEach } from "vitest";
-import { writeFile, rm, readdir, mkdtemp, appendFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  recoverAt,
+import { writeFile, rm, readFile, readdir, mkdtemp, appendFile  } from "node:fs/promises";
+import { recoverAt,
   RaftNode,
   RaftEventType,
   RaftCommandType,
   inspectArchive,
-} from "../../src";
+  AtRestKeys } from "../../src";
+import { randomBytes,createHash } from "node:crypto";
+import { vi, it, expect, describe, afterEach } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { StateMachine, RaftConfiguration, LogEntry } from "../../src";
 import { WALRecovery, WALEngine } from "../../src/persistence";
 import { calculateChecksum } from "../../src/utils";
@@ -56,7 +55,7 @@ describe("Raft specification and durable state", () => {
     );
   });
 
-  async function createNode(config?: RaftConfiguration) {
+  async function createNode(config?: RaftConfiguration, encryption?:AtRestKeys) {
     if (!config) {
       const dir = await mkdtemp(join(tmpdir(), "raft-spec-"));
       directories.push(dir);
@@ -72,6 +71,7 @@ describe("Raft specification and durable state", () => {
         ...config.persistence,
         dataDir: dir,
         snapshotInterval: 60000,
+        ...(encryption && {encryption,snapshotBlockBytes:3}),
       };
     }
     const state = new State();
@@ -588,42 +588,67 @@ describe("Raft specification and durable state", () => {
     expect(node.getLog().getFirstIndex()).toBe(1);
   });
 
-  it("resumes a verified snapshot transfer after receiver restart", async () => {
-    const { node, config } = await createNode();
-    const checksum = createHash("sha256")
-      .update(JSON.stringify([3, 1, null]))
-      .update("[2,4,8]")
-      .digest("hex");
-    const first = {
-      term: 2,
-      leaderId: "leader",
-      lastIncludedIndex: 3,
-      lastIncludedTerm: 1,
-      offset: 0,
-      data: Buffer.from("[2,"),
-      done: false,
-      checksum,
-    };
-    await node.handleInstallSnapshot(first);
-    await node.handleInstallSnapshot({
-      ...first,
-      offset: 3,
-      data: Buffer.from("4,"),
-    });
-    await node.stop();
-    const restored = await createNode(config);
-    expect((await restored.node.handleInstallSnapshot(first)).nextOffset).toBe(
-      5,
-    );
-    expect(restored.state.values).toEqual([]);
-    await restored.node.handleInstallSnapshot({
-      ...first,
-      offset: 5,
-      data: Buffer.from("8]"),
-      done: true,
-    });
-    expect(restored.state.values).toEqual([2, 4, 8]);
-  });
+  it.each([false, true])(
+    "resumes a verified snapshot transfer after receiver restart (encrypted %s)",
+    async (encrypted) => {
+      const keys = encrypted
+        ? new AtRestKeys("snap", { snap: randomBytes(32) })
+        : undefined;
+      const { node, config } = await createNode(undefined, keys);
+      const checksum = createHash("sha256")
+        .update(JSON.stringify([3, 1, null]))
+        .update("[2,4,8]")
+        .digest("hex");
+      const first = {
+        term: 2,
+        leaderId: "leader",
+        lastIncludedIndex: 3,
+        lastIncludedTerm: 1,
+        offset: 0,
+        data: Buffer.from("[2,"),
+        done: false,
+        checksum,
+      };
+      await node.handleInstallSnapshot(first);
+      await node.handleInstallSnapshot({
+        ...first,
+        offset: 3,
+        data: Buffer.from("4,"),
+      });
+      if (encrypted)
+        for (const name of ["install.part", "install.part.offset"])
+          expect(
+            await readFile(join(config.persistence.dataDir, name), "utf8"),
+          ).toMatch(/^enc1:snap:/);
+      await node.stop();
+      const restored = await createNode(config);
+      expect(
+        (await restored.node.handleInstallSnapshot(first)).nextOffset,
+      ).toBe(5);
+      expect(restored.state.values).toEqual([]);
+      await restored.node.handleInstallSnapshot({
+        ...first,
+        offset: 5,
+        data: Buffer.from("8]"),
+        done: true,
+      });
+      expect(restored.state.values).toEqual([2, 4, 8]);
+      if (encrypted) {
+        const dir = config.persistence.dataDir;
+        const blocks = join(dir, "snapshot-blocks");
+        expect(await readFile(join(dir, "snapshot-1-3.snap"), "utf8")).toMatch(
+          /^enc1:snap:/,
+        );
+        for (const file of await readdir(blocks))
+          expect(await readFile(join(blocks, file), "utf8")).toMatch(
+            /^enc1:snap:/,
+          );
+        await restored.node.stop();
+        const reopened = await createNode(config);
+        expect(reopened.state.values).toEqual([2, 4, 8]);
+      }
+    },
+  );
 
   it("assembles ordered snapshot chunks only for one boundary and leader", async () => {
     const { node, state, config } = await createNode();

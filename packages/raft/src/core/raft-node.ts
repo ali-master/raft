@@ -1,6 +1,7 @@
 import {
   stageSnapshot,
   readSnapshotFile,
+  readPartial,
 } from "../persistence/snapshot-blocks";
 import { traceRpc } from "../monitoring/tracing";
 import { encodeArchive } from "../persistence/recovery-archive";
@@ -1709,7 +1710,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         throw new RaftStorageException("Incomplete archive history");
       const snapshot = meta
         ? decodeSnapshot(
-            await readSnapshotFile(meta.filePath),
+            await readSnapshotFile(
+              meta.filePath,
+              this.config.persistence.encryption,
+            ),
             baseIndex,
             meta.lastIncludedTerm,
           ).data.toString("base64")
@@ -1735,7 +1739,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     return {
       index: meta.lastIncludedIndex,
       term: meta.lastIncludedTerm,
-      bytes: await readSnapshotFile(meta.filePath),
+      bytes: await readSnapshotFile(
+        meta.filePath,
+        this.config.persistence.encryption,
+      ),
     };
   }
 
@@ -1782,6 +1789,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           lastIncludedTerm,
         ),
         this.config.persistence.snapshotBlockBytes,
+        this.config.persistence.encryption,
       );
       await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
@@ -1893,7 +1901,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     try {
       const { data: snapshotData, configuration } = decodeSnapshot(
-        await readSnapshotFile(filePath),
+        await readSnapshotFile(filePath, this.config.persistence.encryption),
         lastIncludedIndex,
         lastIncludedTerm,
       );
@@ -2030,16 +2038,29 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       request.checksum,
     ]);
     const checkpoint = `${file}.offset`;
+    const keys = this.config.persistence.encryption;
+    const chunk = () =>
+      keys ? `${keys.seal(data, `chunk:${identity}:${offset}`)  }\n` : data;
     if (offset === 0) {
       this.incomingSnapshot = undefined;
       if (done) return data;
       if (request.checksum) {
         try {
-          const length = (await fs.stat(file)).size;
+          const saved = await fs.readFile(checkpoint, "utf8");
+          const resume = keys
+            ? keys.open(saved, "checkpoint").toString("utf8")
+            : saved;
+          const matches = resume.startsWith(
+            `[${  JSON.stringify(identity)  },`,
+          );
+          const length = !matches
+            ? 0
+            : keys
+              ? (await readPartial(file, identity, keys)).length
+              : (await fs.stat(file)).size;
           if (
             length >= data.length &&
-            (await fs.readFile(checkpoint, "utf8")) ===
-              JSON.stringify([identity, length])
+            resume === JSON.stringify([identity, length])
           ) {
             this.incomingSnapshot = { identity, offset: length };
             return length;
@@ -2049,7 +2070,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         }
       }
       await fs.rm(checkpoint, { force: true });
-      await fs.writeFile(file, data);
+      await fs.writeFile(file, chunk());
     } else {
       if (
         this.incomingSnapshot?.identity !== identity ||
@@ -2059,16 +2080,21 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           "Unexpected snapshot chunk offset or identity",
         );
       this.incomingSnapshot = undefined;
-      await fs.appendFile(file, data);
+      await fs.appendFile(file, chunk());
     }
     if (!done) {
       const next = offset + data.length;
-      if (request.checksum)
-        await fs.writeFile(checkpoint, JSON.stringify([identity, next]));
+      if (request.checksum) {
+        const value = JSON.stringify([identity, next]);
+        await fs.writeFile(
+          checkpoint,
+          keys?.seal(Buffer.from(value), "checkpoint") ?? value,
+        );
+      }
       this.incomingSnapshot = { identity, offset: next };
       return next;
     }
-    const result = await fs.readFile(file);
+    const result = await readPartial(file, identity, keys);
     await fs.rm(checkpoint, { force: true });
     await fs.unlink(file);
     if (result.length !== offset + data.length)
@@ -2167,6 +2193,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
             request.lastIncludedTerm,
           ),
           this.config.persistence.snapshotBlockBytes,
+          this.config.persistence.encryption,
         );
         if (request.term !== this.currentTerm)
           return { term: this.currentTerm };
@@ -2277,7 +2304,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         const filePath = path.join(snapshotDir, latestSnapshotFile);
         this.logger.info("Found latest snapshot file", { filePath });
         const { data: snapshotData, configuration } = decodeSnapshot(
-          await readSnapshotFile(filePath),
+          await readSnapshotFile(filePath, this.config.persistence.encryption),
           maxLastIncludedIndex,
           maxLastIncludedTerm,
         );
