@@ -1,5 +1,7 @@
 import { DiscoveryModule } from "@nestjs/core";
 import { DistributedCronRegistry } from "../src/distributed-cron";
+import {  Keyv } from "keyv";
+import type {KeyvStoreAdapter} from "keyv";
 import { Test } from "@nestjs/testing";
 import { vi, it, expect } from "vitest";
 import {
@@ -284,6 +286,37 @@ it("shares fixed window limits across leadership and restores consumed units", a
     await next.consume("short", 1, 10);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await next.consume("short", 1, 10)).allowed).toBe(true);
+  } finally {
+    await cluster.close();
+  }
+});
+it("integrates with Keyv including namespace clear, expiry and leadership transfer", async () => {
+  const { cluster, service, services, machines } = await setup();
+  const cache = (svc: RaftCoordination, namespace: string) => {
+    const store: KeyvStoreAdapter = svc.cacheStore();
+    return new Keyv({ store, namespace, throwOnErrors: true });
+  };
+  try {
+    const a = cache(service, "a");
+      const b = cache(service, "b");
+    await a.set("k", { n: 2 });
+    await b.set("k", false);
+    expect(await a.get("k")).toEqual({ n: 2 });
+    await a.clear();
+    expect(await a.get("k")).toBeUndefined();
+    expect(await b.get("k")).toBe(false);
+    await a.set("temp", "expiring", 10);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await a.get("temp")).toBeUndefined();
+    const bytes = await machines[0]!.getSnapshotData();
+    const copy = new CoordinationStateMachine();
+    await copy.applySnapshot(bytes);
+    expect(await copy.getSnapshotData()).toEqual(bytes);
+    await cluster.nodes[0]!.transferLeadership("test-1");
+    const next = cache(services[1]!, "b");
+    expect(await next.get("k")).toBe(false);
+    expect(await next.delete("k")).toBe(true);
+    expect(await next.get("k")).toBeUndefined();
   } finally {
     await cluster.close();
   }

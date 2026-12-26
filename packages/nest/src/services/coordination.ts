@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { Injectable, Inject, ConflictException } from "@nestjs/common";
 import type { StateMachine, RaftNode } from "@usex/raft";
@@ -18,7 +19,14 @@ interface RateWindow {
   limit: number;
   used: number;
 }
+interface CacheValue {
+  value: string;
+  expires: number;
+}
 type Operation =
+  | { op: "set"; name: string; key: string; value: string; expires: number }
+  | { op: "delete"; name: string; key: string; now: number }
+  | { op: "clear"; name: string }
   | {
       op: "consume";
       name: string;
@@ -53,6 +61,7 @@ function internal(command: unknown): command is Command {
 }
 
 export class CoordinationStateMachine implements StateMachine {
+  private stores = new Map<string, Map<string, CacheValue>>();
   private windows = new Map<string, RateWindow>();
   private slots = new Map<string, number>();
   private pools = new Map<string, Pool>();
@@ -77,6 +86,19 @@ export class CoordinationStateMachine implements StateMachine {
     )
       throw new TypeError("Invalid coordination command");
     switch (op.op) {
+      case "set":
+        if (
+          typeof op.key === "string" &&
+          typeof op.value === "string" &&
+          (op.expires === 0 || positive(op.expires))
+        )
+          return;
+        break;
+      case "delete":
+        if (typeof op.key === "string" && positive(op.now)) return;
+        break;
+      case "clear":
+        return;
       case "consume":
         if (
           positive(op.limit) &&
@@ -130,6 +152,26 @@ export class CoordinationStateMachine implements StateMachine {
   private execute(operation: Operation): Result {
     const { name } = operation;
     switch (operation.op) {
+      case "set": {
+        const entries = this.stores.get(name) ?? new Map<string, CacheValue>();
+        entries.set(operation.key, {
+          value: operation.value,
+          expires: operation.expires,
+        });
+        this.stores.set(name, entries);
+        return 1;
+      }
+      case "delete": {
+        const entries = this.stores.get(name);
+        const entry = entries?.get(operation.key);
+        entries?.delete(operation.key);
+        return entry && (!entry.expires || entry.expires > operation.now)
+          ? 1
+          : null;
+      }
+      case "clear":
+        this.stores.delete(name);
+        return 1;
       case "consume": {
         const { limit, duration, units, now } = operation;
         const prior = this.windows.get(name);
@@ -202,6 +244,12 @@ export class CoordinationStateMachine implements StateMachine {
     const result = this.execute(command.operation);
     this.pending.get(command.id)?.(result);
   }
+  cached(name: string, key: string, now: number) {
+    const item = this.stores.get(name)?.get(key);
+    return item && (!item.expires || item.expires > now)
+      ? item.value
+      : undefined;
+  }
   counter(name: string) {
     return this.counters.get(name) ?? 0;
   }
@@ -213,6 +261,7 @@ export class CoordinationStateMachine implements StateMachine {
       JSON.stringify({
         version: 1,
         sequence: this.sequence,
+        stores: [...this.stores].map(([name, map]) => [name, [...map]]),
         windows: [...this.windows],
         slots: [...this.slots],
         pools: [...this.pools],
@@ -234,6 +283,20 @@ export class CoordinationStateMachine implements StateMachine {
     const sequence = snapshot.sequence === undefined ? 0 : snapshot.sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 0)
       throw new Error("Invalid sequence snapshot");
+    const stores = new Map<string, Map<string, CacheValue>>();
+    for (const [name, entries] of snapshot.stores ?? []) {
+      if (typeof name !== "string" || !name || !Array.isArray(entries))
+        throw new Error("Invalid cache snapshot");
+      const map = new Map<string, CacheValue>(entries);
+      for (const [key, item] of map)
+        if (
+          typeof key !== "string" ||
+          typeof item.value !== "string" ||
+          !(item.expires === 0 || positive(item.expires))
+        )
+          throw new Error("Invalid cache value");
+      stores.set(name, map);
+    }
     const windows = new Map<string, RateWindow>(snapshot.windows ?? []);
     for (const [name, w] of windows)
       if (
@@ -274,6 +337,7 @@ export class CoordinationStateMachine implements StateMachine {
       await this.application.applySnapshot(
         Buffer.from(snapshot.application, "base64"),
       );
+    this.stores = stores;
     this.windows = windows;
     this.slots = slots;
     this.pools = pools;
@@ -350,6 +414,9 @@ export class RaftCoordination {
       null
     );
   }
+  cacheStore() {
+    return new RaftCacheStore(this.node, this.machine);
+  }
   async consume(name: string, limit: number, windowMs: number, units = 1) {
     const remaining = await this.machine.submit(this.node, {
       op: "consume",
@@ -397,5 +464,49 @@ export class RaftCoordination {
   async counter(name: string) {
     await this.node.readIndex();
     return this.machine.counter(name);
+  }
+}
+
+export class RaftCacheStore extends EventEmitter {
+  readonly opts = {};
+  namespace?: string;
+  constructor(
+    private readonly node: RaftNode,
+    private readonly machine: CoordinationStateMachine,
+  ) {
+    super();
+  }
+  private get name() {
+    return this.namespace || "keyv";
+  }
+  async get<Value = string>(key: string): Promise<Value | undefined> {
+    const name = this.name;
+    await this.node.readIndex();
+    return this.machine.cached(name, key, Date.now()) as Value | undefined;
+  }
+  async set(key: string, value: string, ttl = 0) {
+    if (typeof value !== "string" || !Number.isSafeInteger(ttl) || ttl < 0)
+      throw new TypeError("Expected serialized Keyv value and nonnegative TTL");
+    await this.machine.submit(this.node, {
+      op: "set",
+      name: this.name,
+      key,
+      value,
+      expires: ttl ? Date.now() + ttl : 0,
+    });
+    return true;
+  }
+  async delete(key: string) {
+    return (
+      (await this.machine.submit(this.node, {
+        op: "delete",
+        name: this.name,
+        key,
+        now: Date.now(),
+      })) !== null
+    );
+  }
+  async clear() {
+    await this.machine.submit(this.node, { op: "clear", name: this.name });
   }
 }

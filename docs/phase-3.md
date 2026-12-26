@@ -109,3 +109,24 @@ On the leader use `const { allowed, remaining } = await service.consume("api:ten
 Each attempt is a replicated command. A timeout may already have consumed quota. Leaders supply timestamps, so synchronize clocks. Use bounded key sets because each name retains its last window across restarts. Fixed windows allow bursts across a boundary.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "fixed window"` for racing charges, snapshots, leader transfer and expiry.
+
+## Nest cache adapter
+
+Install Keyv and your Nest cache integration in the consuming app. Inject `RaftCoordination` into the async CacheModule factory. Ensure the module that exports the coordination service is visible to that factory.
+
+```ts
+CacheModule.registerAsync({
+  inject: [RaftCoordination],
+  useFactory: (raft: RaftCoordination) => ({
+    stores: [new Keyv({
+      store: raft.cacheStore(),
+      namespace: "products",
+      throwOnErrors: true,
+    })],
+  }),
+});
+```
+
+Use a new store instance per namespace and Keyv's default string serializer. The store supports get, set, delete and namespace clear. Writes commit through Raft and reads require a leader ReadIndex. Direct calls on followers fail. Route cache traffic accordingly. A TTL of zero disables expiration. Expiry is logical on read. Expired records remain in storage until overwritten, deleted or cleared. Keep keys bounded and avoid storing large or sensitive objects. This store has no automatic eviction.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "Keyv"`. The compiled package also passed a Node smoke test with Keyv 5.6.0 and cache-manager 7.2.12 using set, get and del.
