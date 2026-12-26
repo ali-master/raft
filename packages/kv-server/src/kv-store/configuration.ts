@@ -10,6 +10,9 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiQuery, ApiProperty } from "@nestjs/swagger";
+import { ConfigService } from "@nestjs/config";
+import { Ajv } from "ajv";
+import type { ValidateFunction } from "ajv";
 import { IsObject } from "class-validator";
 import { spacePrefix, KVSpaces } from "./spaces";
 
@@ -28,7 +31,33 @@ class SettingsBody {
 @ApiTags("Service configuration")
 @Controller("configuration/:service")
 export class ConfigurationController {
-  constructor(private readonly spaces: KVSpaces) {}
+  private readonly validators = new Map<string, ValidateFunction>();
+  constructor(
+    private readonly spaces: KVSpaces,
+    config: ConfigService,
+  ) {
+    const raw = config.get<string>("KV_CONFIG_SCHEMAS");
+    if (raw === undefined) return;
+    const definitions = JSON.parse(raw);
+    if (!Array.isArray(definitions))
+      throw new Error("Expected configuration schemas");
+    for (const item of definitions) {
+      if (
+        typeof item?.service !== "string" ||
+        !item.schema ||
+        typeof item.schema !== "object"
+      )
+        throw new Error("Invalid configuration schema");
+      const key =
+        spacePrefix("config", item.service) + environmentKey(item.environment);
+      const validate = new Ajv({ strict: true, ownProperties: true }).compile(
+        item.schema,
+      );
+      if (item.schema.$async || this.validators.has(key))
+        throw new Error("Async or duplicate configuration schema");
+      this.validators.set(key, validate);
+    }
+  }
   @Post()
   @Environment()
   @ApiResponse({
@@ -59,6 +88,11 @@ export class ConfigurationController {
         ))
     )
       throw new BadRequestException("Expected named boolean flags");
+    const validate = this.validators.get(
+      spacePrefix("config", service) + environmentKey(environment),
+    );
+    if (validate && !validate(body.settings))
+      throw new BadRequestException("Configuration does not match schema");
     const data = JSON.stringify(body.settings);
     if (Buffer.byteLength(data) > 65536)
       throw new BadRequestException("Settings exceed 64 KiB");

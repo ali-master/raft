@@ -149,3 +149,11 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 Publish `{"settings":{"flags":{"newCheckout":true}}}`. Flag names use the same character rules as environment names. Values must be literal JSON booleans. GET `/configuration/{service}/flags/newCheckout?environment=prod` for `enabled` and the document revision. A missing flag or document evaluates to false. This endpoint reads the local committed view and does not implement percentage rollouts.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### Configuration validation
+
+Supply `KV_CONFIG_SCHEMAS` as a JSON array in trusted server configuration. For example, `[{"service":"api","environment":"prod","schema":{"type":"object","properties":{"workers":{"type":"integer","minimum":1}},"required":["workers"],"additionalProperties":false}}]`. The server compiles each schema at startup with Ajv in strict mode. Use synchronous, self-contained schemas. Duplicate definitions reject startup. Apply identical configuration on all servers.
+
+Publishing and rollback both check the selected schema before proposing a command. Invalid documents return 400 without advancing the log. Unlisted pairs retain the base document and flag checks. Changing the schema does not rewrite existing documents.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.

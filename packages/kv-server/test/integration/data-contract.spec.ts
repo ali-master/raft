@@ -47,6 +47,18 @@ describe("KV data isolation and HTTP contract", () => {
               REDIS_PORT: container.getMappedPort(6379),
               RAFT_NODE_ID: "kv-audit",
               KV_RESP_PORT: 0,
+              KV_CONFIG_SCHEMAS: JSON.stringify([
+                {
+                  service: "schema-test",
+                  environment: "prod",
+                  schema: {
+                    type: "object",
+                    properties: { workers: { type: "integer", minimum: 1 } },
+                    required: ["workers"],
+                    additionalProperties: false,
+                  },
+                },
+              ]),
               KV_TENANT_QUOTAS: JSON.stringify([
                 { tenant: "limited", maxKeys: 1, maxBytes: 5 },
               ]),
@@ -935,7 +947,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("evaluates boolean configuration flags per environment and defaults to disabled", async () => {
-    const route = `${baseUrl  }/configuration/flags-test`;
+    const route = `${baseUrl}/configuration/flags-test`;
     const publish = (flags: unknown) =>
       fetch(route, {
         method: "POST",
@@ -948,9 +960,30 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       await publish({ beta: true, canary: false })
     ).json();
     const read = async (name: string) =>
-      await (await fetch(`${route  }/flags/${  name}`)).json();
+      await (await fetch(`${route}/flags/${name}`)).json();
     expect(await read("beta")).toEqual({ revision, enabled: true });
     for (const name of ["canary", "absent", "beta?environment=stage"])
       expect((await read(name)).enabled).toBe(false);
+  });
+
+  it("validates a configuration schema before proposing a change", async () => {
+    const route = `${baseUrl  }/configuration/schema-test`;
+    const publish = (settings: unknown, env = "prod") =>
+      fetch(`${route  }?environment=${  env}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings }),
+      });
+    const before = app.get(RaftNode).getCommitIndex();
+    for (const bad of [
+      {},
+      { workers: 0 },
+      { workers: "1" },
+      { workers: 1, extra: true },
+    ])
+      expect((await publish(bad)).status).toBe(400);
+    expect(app.get(RaftNode).getCommitIndex()).toBe(before);
+    expect((await publish({ workers: 1 })).status).toBe(201);
+    expect((await publish({ workers: 0 }, "dev")).status).toBe(201);
   });
 });
