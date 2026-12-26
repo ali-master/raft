@@ -39,6 +39,10 @@ export interface RedisConfig {
 }
 
 export interface NetworkConfig {
+  regions?: {
+    byNode: Record<string, string>;
+    timeoutMs: Record<string, number>;
+  };
   replicationTimeout?: number;
   batchSize?: number;
   maxPendingEntries?: number;

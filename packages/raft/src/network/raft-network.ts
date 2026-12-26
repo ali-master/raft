@@ -60,6 +60,17 @@ export class RaftNetwork {
     this.redis = redis;
   }
 
+  private timeoutFor(peer: string, fallback: number) {
+    const regions = this.config.network.regions;
+    if (!regions || !Object.hasOwn(regions.byNode, peer)) return fallback;
+    const region = regions.byNode[peer]!;
+    if (!Object.hasOwn(regions.timeoutMs, region)) return fallback;
+    const value = regions.timeoutMs[region]!;
+    if (!Number.isSafeInteger(value) || value < 1 || value > 2147483647)
+      throw new RaftNetworkException("Invalid regional timeout");
+    return value;
+  }
+
   public initializeCircuitBreakers(): void {
     const peerIds = this.peerDiscovery.getPeers();
     for (const peerId of peerIds) {
@@ -138,13 +149,18 @@ export class RaftNetwork {
     let responseReadComplete = false;
 
     try {
+      const timeout = this.timeoutFor(
+        targetNodeId,
+        this.config.transport
+          ? this.config.network.requestTimeout
+          : messageType === MessageType.APPEND_ENTRIES
+            ? (this.config.network.replicationTimeout ?? 2000)
+            : 2000,
+      );
       // Check if target exists
       if (this.config.transport) {
         const controller = new AbortController();
-        const timer = setTimeout(
-          () => controller.abort(),
-          this.config.network.requestTimeout,
-        );
+        const timer = setTimeout(() => controller.abort(), timeout);
         shutdownCb = () => controller.abort();
         this.shutdownCallbacks.add(shutdownCb);
         try {
@@ -241,10 +257,6 @@ export class RaftNetwork {
 
       // Blocking reads must never hold up storage writes or other RPCs.
       responseConnection = this.idleResponses.pop() ?? this.redis.duplicate();
-      const timeout =
-        messageType === MessageType.APPEND_ENTRIES
-          ? (this.config.network.replicationTimeout ?? 2000)
-          : 2000;
       const result = await Promise.race([
         responseConnection.brpop(responseKey, timeout / 1000),
         shutdownPromise,

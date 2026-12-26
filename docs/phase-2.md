@@ -169,3 +169,9 @@ root="$PWD"
 ```
 
 Remove the temporary directory after the run. The native library is optional and is never imported by the core.
+
+## Regional deadlines
+
+Set `config.network.regions = { byNode: { b: "eu", c: "us" }, timeoutMs: { us: 1200 } }` on the sending node. A request to c gets 1200 ms. Destinations without an override retain the default timeout. Overrides are positive integer milliseconds up to 2147483647. Invalid selected overrides fail before dispatch. Configure each source separately for asymmetric links. The override applies to custom RPC deadlines and Redis response waits. Quorum size, election timeouts and the outer replication deadline remain separate. Allow enough time for distant responses when tuning them.
+
+Run `bun run --cwd packages/raft test run test/network/raft-network.spec.ts` for fallback, slow peer and invalid deadline cases.

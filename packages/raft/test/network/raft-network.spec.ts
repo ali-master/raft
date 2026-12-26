@@ -44,6 +44,37 @@ describe("raftNetwork", () => {
     );
   });
 
+  it("keeps local deadlines while allowing a longer regional round trip", async () => {
+    config.network.requestTimeout = 10;
+    config.network.regions = {
+      byNode: { remote: "west", bad: "invalid" },
+      timeoutMs: { west: 1500, invalid: 0 },
+    };
+    config.transport = {
+      start: async () => {},
+      stop: async () => {},
+      request: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return { term: 2, voteGranted: true, voterWeight: 1 };
+      },
+    };
+    const request = {
+      term: 2,
+      candidateId: "a",
+      lastLogIndex: 0,
+      lastLogTerm: 0,
+    };
+    await expect(network.sendVoteRequest("local", request)).rejects.toThrow(
+      "timed out",
+    );
+    await expect(
+      network.sendVoteRequest("remote", request),
+    ).resolves.toMatchObject({ voteGranted: true });
+    await expect(network.sendVoteRequest("bad", request)).rejects.toThrow(
+      "regional",
+    );
+  });
+
   it("bounds a stalled custom transport even when it ignores cancellation", async () => {
     config.network.requestTimeout = 20;
     config.transport = {
