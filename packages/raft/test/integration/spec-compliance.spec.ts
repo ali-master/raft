@@ -138,6 +138,20 @@ describe("Raft specification and durable state", () => {
       new Error("snapshot unavailable"),
     );
     await expect(node.createSnapshot()).rejects.toThrow("snapshot unavailable");
+    vi.mocked(state.getSnapshotData).mockRestore();
+    await expect(node.createSnapshot()).resolves.toBeUndefined();
+  });
+
+  it("keeps a committed write successful when automatic snapshotting fails", async () => {
+    const { node, state, config } = await createNode();
+    config.snapshotThreshold = 1;
+    await node.forceElection();
+    const snapshot = vi.spyOn(state, "getSnapshotData").mockRejectedValue(
+      new Error("snapshot unavailable"),
+    );
+    await expect(node.appendLog(9)).resolves.toBe(true);
+    expect(snapshot).toHaveBeenCalled();
+    expect(state.values).toEqual([9]);
   });
 
   it("rejects an old AppendEntries resumed after a newer term has committed", async () => {

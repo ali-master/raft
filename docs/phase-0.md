@@ -21,3 +21,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 Only a missing Redis state key allows initial boot without Redis hard state. Empty or malformed JSON, invalid counters, malformed votes and invalid peer lists stop startup. Redis log reads and WAL recovery errors propagate to the caller. Keep the failed node offline, preserve the original files and repair the backing store or restore a consistent backup before retrying.
 
 Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts -t "rejects corrupt|loadFromStorage"` for malformed state, normal log loading and failure propagation.
+
+## R4 — Snapshot errors
+
+Await `createSnapshot()` to observe errors from the state machine, filesystem or log. A failed operation can be retried. The node records the new snapshot as current after WAL registration and log truncation. Automatic snapshots run after commitment, so their errors are logged and do not change the result of the write. Monitor snapshot failures and free disk space before retrying.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "reports snapshot|automatic snapshotting"` to check manual failure, retry and automatic failure after commit.

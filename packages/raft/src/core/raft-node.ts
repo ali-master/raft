@@ -1155,7 +1155,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async maybeCreateSnapshot(): Promise<void> {
     if (this.log.getLength() > this.config.snapshotThreshold!) {
-      await this.createSnapshot();
+      // Maintenance cannot undo a command already committed and applied.
+      await this.createSnapshot().catch(() => {});
     }
   }
 
@@ -1196,12 +1197,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       await fs.writeFile(`${snapshotFilePath}.tmp`, snapshotData);
       await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
-      this.latestSnapshotMeta = {
-        lastIncludedIndex,
-        lastIncludedTerm,
-        filePath: snapshotFilePath,
-      };
-
       this.logger.info("Snapshot saved to disk", {
         filePath: snapshotFilePath,
         lastIncludedIndex,
@@ -1216,6 +1211,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         lastIncludedTerm,
         snapshotFilePath,
       );
+
+      await this.log.truncateBeforeIndex(lastIncludedIndex + 1);
+      this.latestSnapshotMeta = {
+        lastIncludedIndex,
+        lastIncludedTerm,
+        filePath: snapshotFilePath,
+      };
 
       // Clean up the immediately preceding snapshot file created by this node
       if (
@@ -1235,9 +1237,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         }
       }
 
-      // This truncation in RaftLog might also clean up older snapshots on disk based on its own logic
-      // (e.g. snapshots older than the log's new first index)
-      await this.log.truncateBeforeIndex(lastIncludedIndex + 1);
       this.publishEvent(RaftEventType.SNAPSHOT_CREATED, {
         lastIncludedIndex,
         lastIncludedTerm,
@@ -1259,6 +1258,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         lastIncludedIndex,
         lastIncludedTerm,
       });
+      throw error;
     }
   }
 
