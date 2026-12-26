@@ -77,3 +77,11 @@ Use `@DistributedLock("settlement", { ttl: 30000 })` on an async method of a Nes
 Inside the method, obtain `service.currentFence("settlement")`. Pass it to the external resource, which must atomically reject older fencing tokens. Use idempotency keys for retries. The TTL is fixed and is never renewed automatically. Work must finish within that budget. Avoid detached tasks and do not assume the expiry will forcibly stop an outstanding call.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "decorated work"`. The in-process suites skip Redis provisioning. Integration suites retain the Redis fixture.
+
+## Distributed scheduling
+
+On the leader call `await service.runScheduled("reconcile", scheduledUnixMs, work)`. Use a stable job name and a positive, strictly increasing timestamp agreed across all schedulers. A committed claim advances the last slot for this name. A duplicate or earlier slot returns false. The leader verifies quorum after claiming and calls the local callback only while still in the same term. A completed callback returns true. A thrown error propagates and leaves the slot claimed.
+
+A crash between claim and execution can skip work. Distinct slots may overlap. Retain the job name across restarts, protect external effects with idempotency keys and add a lock when overlap would be unsafe. Use a durable application queue if missed work must be retried.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "scheduled slots"` for racing claims, term change, failure and checkpoint persistence.

@@ -13,6 +13,7 @@ function positive(value: number) {
   return Number.isSafeInteger(value) && value > 0;
 }
 type Operation =
+  | { op: "claim"; name: string; slot: number }
   | {
       op: "acquire";
       name: string;
@@ -38,6 +39,7 @@ function internal(command: unknown): command is Command {
 }
 
 export class CoordinationStateMachine implements StateMachine {
+  private slots = new Map<string, number>();
   private pools = new Map<string, Pool>();
   private sequence = 0;
   private counters = new Map<string, number>();
@@ -60,6 +62,9 @@ export class CoordinationStateMachine implements StateMachine {
     )
       throw new TypeError("Invalid coordination command");
     switch (op.op) {
+      case "claim":
+        if (positive(op.slot)) return;
+        break;
       case "acquire":
         if (
           positive(op.limit) &&
@@ -100,6 +105,12 @@ export class CoordinationStateMachine implements StateMachine {
   private execute(operation: Operation): Result {
     const { name } = operation;
     switch (operation.op) {
+      case "claim": {
+        const { slot } = operation;
+        if ((this.slots.get(name) ?? 0) >= slot) return null;
+        this.slots.set(name, slot);
+        return slot;
+      }
       case "acquire": {
         const { limit, now, expiresAt } = operation;
         const pool = this.pools.get(name);
@@ -159,6 +170,7 @@ export class CoordinationStateMachine implements StateMachine {
       JSON.stringify({
         version: 1,
         sequence: this.sequence,
+        slots: [...this.slots],
         pools: [...this.pools],
         counters: [...this.counters],
         application,
@@ -178,6 +190,10 @@ export class CoordinationStateMachine implements StateMachine {
     const sequence = snapshot.sequence === undefined ? 0 : snapshot.sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 0)
       throw new Error("Invalid sequence snapshot");
+    const slots = new Map<string, number>(snapshot.slots ?? []);
+    for (const [name, value] of slots)
+      if (!name || typeof name !== "string" || !positive(value))
+        throw new Error("Invalid schedule snapshot");
     const pools = new Map<string, Pool>(snapshot.pools ?? []);
     for (const [name, pool] of pools) {
       if (
@@ -201,6 +217,7 @@ export class CoordinationStateMachine implements StateMachine {
       await this.application.applySnapshot(
         Buffer.from(snapshot.application, "base64"),
       );
+    this.slots = slots;
     this.pools = pools;
     this.sequence = sequence;
     this.counters = counters;
@@ -237,7 +254,7 @@ export class RaftCoordination {
     work: () => T | Promise<T>,
   ): Promise<T> {
     if (!name) throw new TypeError("Lock name required");
-    const key = `lock:${  name}`;
+    const key = `lock:${name}`;
     const permit = await this.acquire(key, 1, ttl);
     if (!permit) throw new ConflictException("Lock unavailable");
     const context = new Map(this.scope.getStore());
@@ -274,6 +291,22 @@ export class RaftCoordination {
       (await this.machine.submit(this.node, { op: "release", name, token })) !==
       null
     );
+  }
+  async runScheduled(
+    name: string,
+    slot: number,
+    work: () => unknown,
+  ): Promise<boolean> {
+    const term = this.node.getCurrentTerm();
+    if (
+      (await this.machine.submit(this.node, { op: "claim", name, slot })) ===
+      null
+    )
+      return false;
+    await this.node.readIndex();
+    if (this.node.getCurrentTerm() !== term) return false;
+    await work();
+    return true;
   }
   async nextId() {
     const id = await this.machine.submit(this.node, {

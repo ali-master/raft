@@ -167,3 +167,32 @@ it("serializes decorated work and exposes an increasing fence only inside the lo
     await cluster.close();
   }
 });
+it("deduplicates scheduled slots across contenders, leadership changes and job errors", async () => {
+  const { cluster, service, services, machines } = await setup();
+  const run = vi.fn();
+  try {
+    const results = await Promise.all([
+      service.runScheduled("jobs", 100, run),
+      service.runScheduled("jobs", 100, run),
+    ]);
+    expect(results.sort()).toEqual([false, true]);
+    await cluster.nodes[0]!.transferLeadership("test-1");
+    const next = services[1]!;
+    expect(await next.runScheduled("jobs", 100, run)).toBe(false);
+    expect(await next.runScheduled("jobs", 99, run)).toBe(false);
+    await expect(
+      next.runScheduled("jobs", 101, () => {
+        throw new Error("work failed");
+      }),
+    ).rejects.toThrow("work failed");
+    expect(await next.runScheduled("jobs", 101, run)).toBe(false);
+    expect(await next.runScheduled("jobs", 102, run)).toBe(true);
+    expect(run).toHaveBeenCalledTimes(2);
+    const copy = new CoordinationStateMachine();
+    const bytes = await machines[1]!.getSnapshotData();
+    await copy.applySnapshot(bytes);
+    expect(await copy.getSnapshotData()).toEqual(bytes);
+  } finally {
+    await cluster.close();
+  }
+});
