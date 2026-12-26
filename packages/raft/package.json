@@ -2,7 +2,7 @@
   "name": "@usex/raft",
   "type": "module",
   "version": "0.0.0",
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "description": "Production-ready Raft consensus for Node.js. Build distributed systems with leader election, fault tolerance, and data replication.",
   "author": {
     "name": "Ali Torki",

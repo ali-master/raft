@@ -2,7 +2,7 @@
   "name": "raft-monorepo",
   "preview": true,
   "type": "module",
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "description": "A monorepo of Raft implementation for NodeJS and NestJS for building distributed systems.",
   "author": {
     "name": "Ali Torki",
@@ -23,16 +23,16 @@
     "test": "bun run --workspaces --sequential --if-present test"
   },
   "devDependencies": {
-    "@antfu/eslint-config": "9.5.1",
-    "@types/node": "26.6.5",
+    "@antfu/eslint-config": "10.0.0",
+    "@types/node": "26.6.6",
     "@vitest/ui": "^5.0.5",
     "bumpp": "12.3.0",
     "changelogithub": "15.0.5",
     "cross-env": "^10.1.0",
-    "eslint": "10.13.0",
+    "eslint": "10.14.0",
     "eslint-plugin-format": "^2.0.1",
     "installed-check": "11.0.0",
-    "knip": "6.42.0",
+    "knip": "6.44.0",
     "lint-staged": "17.6.0",
     "node-modules-inspector": "^2.7.0",
     "prettier": "^3.9.10",
@@ -42,7 +42,7 @@
     "vitest": "5.0.5",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.0.5",
-    "release-it": "^21.1.1"
+    "release-it": "^21.1.2"
   },
   "simple-git-hooks": {
     "pre-commit": "bun run lint-staged"

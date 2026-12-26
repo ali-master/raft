@@ -31,7 +31,7 @@
     "standard-version": "^9.5.0",
     "@hey-api/openapi-ts": "^0.99.0",
     "@testing-library/dom": "^10.4.2",
-    "happy-dom": "21.0.3",
+    "happy-dom": "21.0.4",
     "msw": "^3.0.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "~5.0.5"
@@ -40,7 +40,7 @@
     "node": ">=22.22.3",
     "bun": ">=1.4.3"
   },
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "publishConfig": {
     "access": "public"
   },
