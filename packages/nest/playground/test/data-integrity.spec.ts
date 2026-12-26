@@ -261,11 +261,11 @@ describe("Nest playground: committed application data", () => {
     expect(after.cache.hits).toBe(before.cache.hits);
   });
 
-  async function adaptToSlowNetwork() {
+  async function adaptToSlowNetwork(learningRate = 1) {
     const service = module.get(AdaptiveConsensusService);
     await service.updateConfiguration({
       enabled: true,
-      learningRate: 1,
+      learningRate,
       latencyThreshold: 0,
       minElectionTimeout: 150,
       maxElectionTimeout: 2000,
@@ -281,11 +281,31 @@ describe("Nest playground: committed application data", () => {
     return { service, algorithm };
   }
 
-  it("keeps adaptive election timeouts within configured bounds", async () => {
-    const { algorithm } = await adaptToSlowNetwork();
-    expect(
-      algorithm.getCurrentParameters().electionTimeout[1],
-    ).toBeLessThanOrEqual(2000);
+  it.each([0.1, 1])(
+    "keeps adaptive election timeouts within configured bounds at rate %d",
+    async (rate) => {
+      const { algorithm } = await adaptToSlowNetwork(rate);
+      const { electionTimeout, heartbeatInterval } =
+        algorithm.getCurrentParameters();
+      expect(electionTimeout[0]).toBeGreaterThanOrEqual(150);
+      expect(electionTimeout[0]).toBeLessThan(electionTimeout[1]);
+      expect(heartbeatInterval).toBeLessThan(electionTimeout[0]);
+      expect(
+        algorithm.getCurrentParameters().electionTimeout[1],
+      ).toBeLessThanOrEqual(2000);
+    },
+  );
+
+  it("rejects inverted adaptive bounds without replacing the algorithm", async () => {
+    const service = module.get(AdaptiveConsensusService);
+    const previous = service.getAdaptiveAlgorithm("audit-node");
+    await expect(
+      service.updateConfiguration({
+        minElectionTimeout: 500,
+        maxElectionTimeout: 100,
+      }),
+    ).rejects.toThrow(RangeError);
+    expect(service.getAdaptiveAlgorithm("audit-node")).toBe(previous);
   });
 
   it("applies adaptive parameters to the actual Raft node", async () => {

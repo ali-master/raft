@@ -120,15 +120,16 @@ export class AdaptiveConsensusAlgorithm {
    * Schedule the next adaptation cycle
    */
   private scheduleAdaptation(): void {
-    this.adaptationTimer = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       try {
         await this.performAdaptation();
-        this.scheduleAdaptation(); // Schedule next cycle
       } catch (error) {
         this.logger.error("Error during adaptation cycle", { error });
-        this.scheduleAdaptation(); // Continue despite errors
+      } finally {
+        if (this.adaptationTimer === timer) this.scheduleAdaptation();
       }
     }, this.config.adaptationInterval);
+    this.adaptationTimer = timer;
   }
 
   /**
@@ -331,15 +332,13 @@ export class AdaptiveConsensusAlgorithm {
       ),
     );
 
-    const adaptedMaxTimeout = Math.max(
-      adaptedMinTimeout * 1.5,
-      Math.min(
-        this.config.maxElectionTimeout,
+    const adaptedMaxTimeout = Math.min(
+      this.config.maxElectionTimeout,
+      Math.max(
+        adaptedMinTimeout * 1.5,
         baseElectionTimeout * latencyFactor * 1.2,
       ),
     );
-
-    newParameters.electionTimeout = [adaptedMinTimeout, adaptedMaxTimeout];
 
     // Adaptive heartbeat interval
     const heartbeatFactor = Math.max(
@@ -380,16 +379,39 @@ export class AdaptiveConsensusAlgorithm {
     // Apply learning rate for gradual adaptation
     const lr = this.config.learningRate;
 
+    const blend = (
+      previous: number,
+      target: number,
+      min: number,
+      max: number,
+    ) =>
+      Math.max(
+        min,
+        Math.min(max, Math.round(previous * (1 - lr) + target * lr)),
+      );
     newParameters.electionTimeout = [
-      this.currentParameters.electionTimeout[0] * (1 - lr) +
-        newParameters.electionTimeout[0] * lr,
-      this.currentParameters.electionTimeout[1] * (1 - lr) +
-        newParameters.electionTimeout[1] * lr,
+      blend(
+        this.currentParameters.electionTimeout[0],
+        adaptedMinTimeout,
+        this.config.minElectionTimeout,
+        this.config.maxElectionTimeout - 1,
+      ),
+      blend(
+        this.currentParameters.electionTimeout[1],
+        adaptedMaxTimeout,
+        this.config.minElectionTimeout + 1,
+        this.config.maxElectionTimeout,
+      ),
     ];
-
-    newParameters.heartbeatInterval =
-      this.currentParameters.heartbeatInterval * (1 - lr) +
-      newParameters.heartbeatInterval * lr;
+    newParameters.heartbeatInterval = blend(
+      this.currentParameters.heartbeatInterval,
+      newParameters.heartbeatInterval,
+      this.config.minHeartbeatInterval,
+      Math.min(
+        this.config.maxHeartbeatInterval,
+        newParameters.electionTimeout[0] - 1,
+      ),
+    );
 
     return newParameters;
   }

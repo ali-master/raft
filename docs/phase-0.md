@@ -117,3 +117,9 @@ Run `bun run --cwd packages/nest/playground test -t "created game"`. Two players
 The monitoring service reads term, log progress, application progress and leader replication lag from the node. Cluster health uses running local members and the configured discovery timeout for remote observations. It requires a leader. Application counters come from the registry and scenario state. Module shutdown clears timer and event subscriptions.
 
 Rebuild the core and run `bun run --cwd packages/nest/playground test -t "reports the actual Raft term|stopped cluster"`. Checks cover the elected node, a committed command, a measured cache miss and shutdown.
+
+## Adaptive timing bounds
+
+The algorithm clamps both endpoints after smoothing, keeps a nonempty interval and bounds heartbeats below the lower election timeout. The Nest service rejects invalid intervals or learning rates before replacing running algorithms. Changing settings restarts enabled algorithms and clears their history.
+
+Rebuild the core and Nest packages. Run `bun run --cwd packages/nest/playground test -t "configured bounds|inverted adaptive"` with learning rates 0.1 and 1, plus an invalid update.

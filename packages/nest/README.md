@@ -500,7 +500,7 @@ For multiple replicas, create the same deterministic state machine on each node 
 | Method                                                        | Result / behavior                                                                                                                                 |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `isEnabled()` / `getConfiguration()`                          | Enabled flag / current service settings.                                                                                                          |
-| `updateConfiguration(partial)`                                | `Promise<void>`; shallow merge. Toggling `enabled` initializes/stops algorithms. Other settings do not automatically rebuild existing algorithms. |
+| `updateConfiguration(partial)`                                | `Promise<void>`; shallow merge. Valid timing changes restart enabled algorithms and reset their learning history. |
 | `getAdaptiveAlgorithm(nodeId)`                                | Algorithm or `undefined`.                                                                                                                         |
 | `getCurrentParameters(nodeId)`                                | `{ electionTimeout, heartbeatInterval, batchSize, replicationTimeout }` or `undefined`.                                                           |
 | `getAdaptationStats(nodeId)` / `getAllAdaptationStats()`      | One node's stats or a node-keyed record. Stats include total adaptations, average score, parameter history.                                       |
@@ -516,7 +516,7 @@ For multiple replicas, create the same deterministic state machine on each node 
 
 Events use Nest's `EventEmitter2`, independently from `RAFT_EVENT_BUS`. The exported `AdaptiveConsensusEvents` type describes `adaptive.parameters.changed`, `adaptive.cycle.completed`, `adaptive.performance.degraded`, and `adaptive.learning.reset`. Payloads include a node ID and timestamp; parameter-change events include old/new parameters, cycle events include score/network/cluster metrics, and degradation events include previous/current score and threshold. You can observe these with `@OnEvent("adaptive.parameters.changed")` from `@nestjs/event-emitter`.
 
-**Interpretation:** returned parameters are suggestions; they do not reconfigure the running node. Bounds enforcement has known failures, several measurements are synthetic, and importing node parameters currently only logs. Do not treat these reports as measured cluster health or an operational tuning guarantee.
+**Interpretation:** returned parameters are suggestions; they do not reconfigure the running node. Election and heartbeat targets are clamped after smoothing. Some measurements remain synthetic and importing node parameters currently only logs. Do not treat these reports as measured cluster health or an operational tuning guarantee.
 
 ## Troubleshooting
 

@@ -53,8 +53,7 @@ export interface AdaptiveConsensusEvents {
  * Configuration interface for the Adaptive Consensus Service
  * Extends the base AdaptiveConsensusConfig with additional service-specific options
  */
-export interface AdaptiveConsensusServiceConfig
-  extends AdaptiveConsensusConfig {
+export interface AdaptiveConsensusServiceConfig extends AdaptiveConsensusConfig {
   performanceDegradationThreshold: number;
 }
 
@@ -150,20 +149,35 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
     newConfig: Partial<AdaptiveConsensusServiceConfig>,
   ): Promise<void> {
     const oldConfig = { ...this.config };
-    this.config = { ...this.config, ...newConfig };
+    const next = { ...this.config, ...newConfig };
+    if (
+      ![
+        next.minElectionTimeout,
+        next.maxElectionTimeout,
+        next.minHeartbeatInterval,
+        next.maxHeartbeatInterval,
+        next.adaptationInterval,
+      ].every((n) => Number.isSafeInteger(n) && n > 0) ||
+      next.minElectionTimeout >= next.maxElectionTimeout ||
+      next.minHeartbeatInterval > next.maxHeartbeatInterval ||
+      next.minHeartbeatInterval >= next.minElectionTimeout ||
+      !Number.isFinite(next.learningRate) ||
+      next.learningRate < 0 ||
+      next.learningRate > 1
+    )
+      throw new RangeError("Invalid adaptive timing bounds or learning rate");
+    this.config = next;
 
     this.logger.log("Adaptive Consensus configuration updated", {
       oldConfig,
       newConfig: this.config,
     });
 
-    // If enabling/disabling, restart algorithms
-    if (oldConfig.enabled !== this.config.enabled) {
+    if (Object.keys(newConfig).length && (oldConfig.enabled || next.enabled)) {
+      if (oldConfig.enabled) await this.onModuleDestroy();
       if (this.config.enabled) {
         await this.initializeAdaptiveAlgorithms();
         this.startPerformanceMonitoring();
-      } else {
-        await this.onModuleDestroy();
       }
     }
 
