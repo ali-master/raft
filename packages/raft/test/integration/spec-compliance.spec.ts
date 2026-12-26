@@ -294,6 +294,33 @@ describe("Raft specification and durable state", () => {
       leaderCommit: 0,
     });
     expect(node.getActiveConfiguration()).toEqual(payload);
+    const config = node.getConfiguration();
+    await node.stop();
+    const restored = await createNode(config);
+    expect(restored.node.getActiveConfiguration()).toEqual(payload);
+    const invalid = await restored.node.handleAppendEntries({
+      term: 3,
+      leaderId: "replacement",
+      prevLogIndex: 0,
+      prevLogTerm: 0,
+      entries: [
+        { ...entry(1, 3, 5), commandType: RaftCommandType.CHANGE_CONFIG },
+      ],
+      leaderCommit: 0,
+    });
+    expect(invalid.success).toBe(false);
+    expect(restored.node.getActiveConfiguration()).toEqual(payload);
+    await restored.node.handleAppendEntries({
+      term: 3,
+      leaderId: "replacement",
+      prevLogIndex: 0,
+      prevLogTerm: 0,
+      entries: [entry(1, 3, 5)],
+      leaderCommit: 1,
+    });
+    expect(restored.node.getActiveConfiguration()).toEqual({
+      newPeers: [node.getNodeId()],
+    });
   });
 
   it("preserves unsnapshotted logs and hard state across WAL compaction and restart", async () => {

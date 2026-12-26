@@ -33,6 +33,22 @@ import { RaftLog } from "./raft-log";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+function validMembership(value: unknown): value is ConfigurationChangePayload {
+  if (!value || typeof value !== "object" || !("newPeers" in value))
+    return false;
+  const validPeers = (peers: unknown) =>
+    Array.isArray(peers) &&
+    peers.length > 0 &&
+    peers.every((id) => typeof id === "string" && id.length > 0) &&
+    new Set(peers).size === peers.length;
+  return (
+    validPeers(value.newPeers) &&
+    (!("oldPeers" in value) ||
+      value.oldPeers === undefined ||
+      validPeers(value.oldPeers))
+  );
+}
+
 export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly config: RaftConfiguration;
   private readonly storage: Redis;
@@ -71,8 +87,28 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   } | null = null;
 
   // Cluster Configuration State
-  // Represents the currently active configuration. Can be C_old (simple array), C_joint (oldPeers/newPeers), or C_new (simple array).
-  private activeConfiguration: { oldPeers?: string[]; newPeers: string[] };
+  private committedConfiguration: ConfigurationChangePayload;
+  private pendingConfiguration?: ConfigurationChangePayload;
+
+  private get activeConfiguration(): ConfigurationChangePayload {
+    return this.pendingConfiguration ?? this.committedConfiguration;
+  }
+
+  private refreshPendingConfiguration(): void {
+    this.pendingConfiguration = undefined;
+    for (
+      let index = this.log.getLastIndex();
+      index > this.lastApplied;
+      index--
+    ) {
+      const entry = this.log.getEntry(index);
+      if (entry?.commandType === RaftCommandType.CHANGE_CONFIG) {
+        this.pendingConfiguration =
+          entry.commandPayload as ConfigurationChangePayload;
+        break;
+      }
+    }
+  }
 
   // Redis message listener control
   private redisListenerActive = false;
@@ -142,7 +178,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     // At the very start, before peerDiscovery is fully active or log is processed,
     // config.peers might be the source if provided.
     // A more robust init might happen in start() after peerDiscovery.start()
-    this.activeConfiguration = { newPeers: config.peers || [] };
+    this.committedConfiguration = { newPeers: config.peers || [] };
 
     this.network = new RaftNetwork(
       config,
@@ -193,6 +229,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         }
         this.lastApplied = 0;
         await this.loadLatestSnapshotFromDisk();
+        this.refreshPendingConfiguration();
         await this.applyCommittedEntries();
       }
       this.state = RaftState.FOLLOWER;
@@ -215,7 +252,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         const initialPeers = Array.from(
           new Set([...discoveredPeers, this.config.nodeId]),
         );
-        this.activeConfiguration = { newPeers: initialPeers };
+        this.committedConfiguration = { newPeers: initialPeers };
         this.logger.info(
           "Initialized activeConfiguration with discovered peers",
           { peers: initialPeers },
@@ -587,7 +624,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         this.commitIndex === 0 &&
         !this.config.peers?.length
       ) {
-        this.activeConfiguration = {
+        this.committedConfiguration = {
           newPeers: [...new Set([this.config.nodeId, ...discoveredPeers])],
         };
       }
@@ -1075,13 +1112,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private async loadPersistedState(): Promise<void> {
     const key = `${this.config.redis.keyPrefix ?? ""}${this.config.nodeId}:state`;
     const data = await this.storage.get(key);
-    this.activeConfiguration = { newPeers: this.config.peers ?? [] };
+    this.committedConfiguration = { newPeers: this.config.peers ?? [] };
     if (data === null) return;
 
     const state = JSON.parse(data);
-    const validPeers = (peers: unknown) =>
-      Array.isArray(peers) &&
-      peers.every((id) => typeof id === "string" && id.length > 0);
     const config = state?.activeConfiguration;
     if (
       !state ||
@@ -1091,16 +1125,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       state.lastApplied > state.commitIndex ||
       (state.votedFor !== null &&
         (typeof state.votedFor !== "string" || !state.votedFor)) ||
-      (config !== undefined &&
-        (!validPeers(config?.newPeers) ||
-          (config.oldPeers !== undefined && !validPeers(config.oldPeers))))
+      (config !== undefined && !validMembership(config))
     ) {
       throw new RaftStorageException("Invalid persisted Raft state");
     }
     this.currentTerm = state.currentTerm;
     this.votedFor = state.votedFor;
     this.commitIndex = state.commitIndex;
-    if (config) this.activeConfiguration = config;
+    if (config) this.committedConfiguration = config;
   }
 
   private async persistState(): Promise<void> {
@@ -1111,7 +1143,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         votedFor: this.votedFor,
         commitIndex: this.commitIndex,
         lastApplied: this.lastApplied,
-        activeConfiguration: this.activeConfiguration, // Persist current/joint config
+        activeConfiguration: this.committedConfiguration,
       };
 
       await this.storage.set(stateKey, JSON.stringify(state));
@@ -1460,6 +1492,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           request.lastIncludedTerm,
         );
 
+        this.refreshPendingConfiguration();
         await this.persistState();
 
         this.logger.info(
@@ -1602,7 +1635,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         type: entry.commandType,
       });
       if (entry.commandType === RaftCommandType.CHANGE_CONFIG) {
-        // applyConfigurationChange calls persistState internally
         this.applyConfigurationChange(
           entry.commandPayload as ConfigurationChangePayload,
         );
@@ -1622,12 +1654,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
 
     if (appliedSomething) {
-      // Persist state after applying a batch of entries, especially if lastApplied changed.
-      // If applyConfigurationChange was called, it would have already persisted.
-      // This ensures lastApplied is persisted even if only application entries were applied.
-      // To avoid redundant persists if only a config change happened, check if persist was already done.
-      // However, persistState is idempotent, so an extra call is usually safe but might be inefficient.
-      // For now, a single persist at the end if anything was applied is reasonable.
+      if (this.pendingConfiguration) this.refreshPendingConfiguration();
       await this.persistState();
     }
   }
@@ -1640,7 +1667,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     if (payload.oldPeers && payload.oldPeers.length > 0) {
       // This is a joint configuration C_old,new
-      this.activeConfiguration = {
+      this.committedConfiguration = {
         oldPeers: [...payload.oldPeers],
         newPeers: [...payload.newPeers],
       };
@@ -1649,7 +1676,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       });
     } else {
       // This is a final new configuration C_new
-      this.activeConfiguration = {
+      this.committedConfiguration = {
         newPeers: [...payload.newPeers],
         // oldPeers is implicitly undefined/empty, signifying not in joint consensus
       };
@@ -1669,6 +1696,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     if (
       this.changingMembership ||
+      this.pendingConfiguration ||
       !this.activeConfiguration.newPeers ||
       this.activeConfiguration.oldPeers
     ) {
@@ -1690,6 +1718,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const cOld = this.activeConfiguration.newPeers;
     const cNew = Array.from(new Set([...newPeerIds, this.config.nodeId])); // Ensure leader is part of C_new
 
+    if (!validMembership({ newPeers: cNew })) {
+      throw new RaftValidationException("Invalid peer list");
+    }
     const jointConfigPayload: ConfigurationChangePayload = {
       oldPeers: cOld,
       newPeers: cNew,
@@ -1709,7 +1740,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
       // Replicate this entry.
       // The leader itself "stores" the entry by appending it.
-      this.activeConfiguration = jointConfigPayload;
+      this.pendingConfiguration = jointConfigPayload;
       await this.persistState();
       this.matchIndex.set(this.config.nodeId, jointConfigLogIndex);
       this.nextIndex.set(this.config.nodeId, jointConfigLogIndex + 1);
@@ -1772,13 +1803,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         payload: newConfigPayload,
       });
 
+      this.pendingConfiguration = newConfigPayload;
       this.matchIndex.set(this.config.nodeId, newConfigLogIndex);
       this.nextIndex.set(this.config.nodeId, newConfigLogIndex + 1);
 
       await this.replicateLogToFollowers(); // Replicate the C_new entry
 
-      // Wait for C_new to be committed. Commitment still uses joint consensus rules (C_old,new)
-      // because C_joint is active until C_new is committed *and applied*.
       await this.waitForLogEntryCommitment(newConfigLogIndex, 30000); // Wait for 30 seconds max for C_new
       this.logger.info(
         "C_new (final) configuration committed and applied by leader.",
@@ -1792,8 +1822,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           .map((peer) => this.replicateLogToPeer(peer)),
       );
 
-      // Once C_new is committed and applied by the leader, its activeConfiguration will transition to simple C_new.
-      // Followers will do the same when they apply C_new.
       this.logger.info(
         "Cluster configuration change to C_new completed successfully on leader.",
         { finalConfiguration: this.activeConfiguration.newPeers },
@@ -2402,7 +2430,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (stale()) return reject();
     this.startElectionTimer();
     for (const entry of request.entries) {
-      if (entry.index > this.commitIndex) break;
+      if (
+        entry.commandType === RaftCommandType.CHANGE_CONFIG &&
+        !validMembership(entry.commandPayload)
+      )
+        return reject();
+      if (entry.index > this.commitIndex) continue;
       if (this.log.getEntry(entry.index)?.term !== entry.term) return reject();
     }
 
@@ -2437,6 +2470,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         request.prevLogIndex,
         request.prevLogTerm,
       );
+      this.refreshPendingConfiguration();
       if (stale()) return reject();
       this.logger.info("Appended new entries to log", {
         count: request.entries.length,

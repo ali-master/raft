@@ -45,3 +45,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 A matching index and term permit retention of later entries. A conflicting boundary discards the old suffix. A snapshot record carries the discard decision so recovery still works after the boundary entry has been pruned. Older records fall back to comparing the available boundary term. Later log records replay normally.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/persistence/wal-recovery.spec.ts -t "WAL suffix|recover from snapshot"`. Both boundary cases check the last index before and after restart and the restored application data.
+
+## R8 — Voting before configuration commit
+
+The voting configuration follows the latest configuration entry in the local log, including a pending joint or final entry. Redis stores the applied configuration separately. On restart or log replacement, the node discovers the latest unapplied configuration again. Replacing the pending entry restores the previous membership. Peer lists must contain unique nonempty IDs. Snapshot-only recovery of membership requires separate handling.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "latest received|serializes concurrent"` for pending voters, restart, invalid payload rejection and rollback. Run `bun run --cwd packages/raft test run test/membership.spec.ts` for cluster transitions.
