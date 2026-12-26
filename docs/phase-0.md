@@ -87,3 +87,9 @@ Run `bun run --cwd packages/raft test run test/integration/redis-testcontainer.s
 Pass a state machine through synchronous or asynchronous module options. The provider passes the object directly to the core engine and keeps it out of the node configuration. The [example module](../packages/nest/README.md#use-your-own-state-machine) injects state through a separate provider.
 
 Run `bun run --cwd packages/nest test run test/integration/raft-runtime.spec.ts`. The test writes through a synchronous module, snapshots, shuts down, clears application data and restores into a freshly initialized asynchronous module.
+
+## Playground cache
+
+The playground supplies its own state machine through the async module factory. It resolves scenario services at apply time, after dependency injection. JSON snapshots preserve cache data, version counters and absolute deadlines. Expiration uses the proposal timestamp and a replicated removal command. Reads hide expired values without mutating replica state. Shutdown cancels the leader's expiration timer.
+
+Run `bun run --cwd packages/nest/playground build` and `bun run --cwd packages/nest/playground test -t "cache|delivers actual"`. The fixture checks one application, readback, deletion, snapshot restoration, elapsed TTL and delayed expiration after replacement.

@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import {
   OnLogReplicated,
-  OnLogCommitted,
   OnStateChange,
   OnLeaderElected,
 } from "@usex/raft-nestjs";
@@ -22,31 +21,14 @@ export class CacheEventHandler {
 
   @OnLogReplicated()
   handleLogReplicated(entry: any) {
-    // Apply cache operations when log entries are replicated
-    if (this.isCacheOperation(entry.data)) {
+    if (this.isCacheOperation(entry.data.commandPayload)) {
       this.logger.debug(
-        `Applying replicated cache operation: ${entry.data.type}`,
+        `Observed cache proposal: ${entry.data.commandPayload.type}`,
         "CacheEventHandler",
       );
-      this.cacheService.applyOperation(entry.data);
       this.metrics.incrementCounter("cache_operations_replicated_total", {
         node: process.env.NODE_ID || "unknown",
-        type: entry.data.type,
-      });
-    }
-  }
-
-  @OnLogCommitted()
-  handleLogCommitted(entry: any) {
-    // Log when cache operations are committed
-    if (this.isCacheOperation(entry.data)) {
-      this.logger.log(
-        `Cache operation committed: ${entry.data.type} ${entry.data.key || "all"}`,
-        "CacheEventHandler",
-      );
-      this.metrics.incrementCounter("cache_operations_committed_total", {
-        node: process.env.NODE_ID || "unknown",
-        type: entry.data.type,
+        type: entry.data.commandPayload.type,
       });
     }
   }
@@ -80,6 +62,7 @@ export class CacheEventHandler {
   private isCacheOperation(data: any): data is CacheOperation {
     return (
       data &&
+      (data.type === "CLEAR" || typeof data.key === "string") &&
       typeof data.type === "string" &&
       ["SET", "DELETE", "CLEAR", "EXPIRE"].includes(data.type) &&
       typeof data.timestamp === "number"

@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Injectable } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { ModuleRef } from "@nestjs/core";
+import { PlaygroundStateMachine } from "../src/playground-state-machine";
 import type { TestingModule } from "@nestjs/testing";
 import { EventEmitterModule } from "@nestjs/event-emitter";
 import { LogLevel, RaftEngine } from "@usex/raft";
@@ -80,7 +82,14 @@ describe("Nest playground: committed application data", () => {
       module = await Test.createTestingModule({
         imports: [
           EventEmitterModule.forRoot(),
-          RaftModule.forRoot({ ...config, isGlobal: true }),
+          RaftModule.forRootAsync({
+            isGlobal: true,
+            inject: [ModuleRef],
+            useFactory: (modules: ModuleRef) => ({
+              ...config,
+              stateMachine: new PlaygroundStateMachine(modules),
+            }),
+          }),
           SharedModule,
         ],
         providers: [
@@ -124,7 +133,15 @@ describe("Nest playground: committed application data", () => {
 
   it("reads a cache value after the write is committed", async () => {
     const cache = module.get(DistributedCacheService);
+    const apply = vi.spyOn(cache, "applyOperation");
     await cache.set("committed", { value: 42 });
+    expect(apply).toHaveBeenCalledTimes(1);
+    apply.mockRestore();
+    const machine = new PlaygroundStateMachine(module.get(ModuleRef));
+    const data = await machine.getSnapshotData();
+    await cache.delete("committed");
+    expect(await cache.get("committed")).toBeNull();
+    await machine.applySnapshot(data);
     expect(await cache.get("committed")).toEqual({ value: 42 });
   });
 
@@ -162,6 +179,15 @@ describe("Nest playground: committed application data", () => {
       timestamp: Date.now() - 10000,
     });
     expect(await cache.get("expired-at-source")).toBeNull();
+    expect(await cache.keys()).not.toContain("expired-at-source");
+    const timestamp = Date.now();
+    await cache.set("expired-at-source", "fresh", 60);
+    cache.applyOperation({
+      type: "EXPIRE",
+      key: "expired-at-source",
+      timestamp,
+    });
+    expect(await cache.get("expired-at-source")).toBe("fresh");
   });
 
   it("keeps queue dates usable after the Redis JSON wire round trip", async () => {

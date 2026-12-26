@@ -128,7 +128,7 @@ curl -i "$API/cache/readme:greeting" \
 
 This is not an invalid payload according to the intended cache contract. The DTO lacks validation metadata while the global pipe uses `whitelist: true` and `forbidNonWhitelisted: true`. Cache/task/lock/game DTOs and the add-node DTO share that issue; their Swagger schemas also omit fields. Do not work around it by sending empty objects or removing global validation: required inputs would then go unchecked.
 
-After a mutation succeeds, read the record back on the serving node and other replicas. The default Raft module has no application state machine. Commit events report application progress without the command payload. A returned task/lock/game object can therefore describe a proposal whose record was never added to application state. TTL replay and serialized `Date` handling have additional limitations.
+The playground supplies an application state machine. Cache operations apply through the committed log, and cache snapshots preserve versions and expiration times. A local read may lag the leader.
 
 Several Swagger success annotations differ from runtime defaults. Tables below use Nest's actual handler status: a POST without `@HttpCode` returns 201; a DELETE without it returns 200.
 
@@ -150,7 +150,7 @@ A node summary has `id`, `state`, `isLeader`, `endpoint`, `lastSeen`, and `statu
 
 ## Cache API
 
-`value` accepts JSON. `ttl` is optional and measured in **seconds**; omit it for no expiry. Use positive TTLs. Expiration is calculated from local application time, so replay currently does not preserve an original absolute expiry.
+`value` accepts JSON. `ttl` is optional and measured in **seconds**; omit it for no expiry. Use positive TTLs. Expiration uses the command timestamp. Reads hide expired values, and the leader proposes removal every ten seconds. An older expiry command cannot remove a newer value with a later deadline.
 
 | Method and path      | Body / query                      | Success response                                                                      |
 | -------------------- | --------------------------------- | ------------------------------------------------------------------------------------- |

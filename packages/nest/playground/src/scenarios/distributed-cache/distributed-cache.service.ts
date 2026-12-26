@@ -25,6 +25,7 @@ export interface CacheOperation {
 export class DistributedCacheService {
   private cache = new Map<string, CacheEntry>();
   private readonly nodeId: string;
+  private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(
     private readonly raftService: RaftService,
@@ -33,7 +34,7 @@ export class DistributedCacheService {
     private readonly logger: LoggerService,
   ) {
     this.nodeId = process.env.NODE_ID || "unknown";
-    this.startExpirationChecker();
+    this.timer = setInterval(() => this.expireKeys(), 10000);
   }
 
   async get(key: string): Promise<any> {
@@ -47,8 +48,7 @@ export class DistributedCacheService {
     }
 
     // Check if expired
-    if (entry.expiresAt && entry.expiresAt < new Date()) {
-      this.cache.delete(key);
+    if (entry.expiresAt && entry.expiresAt.getTime() <= Date.now()) {
       this.metrics.incrementCounter("cache_misses_total", {
         node: this.nodeId,
       });
@@ -114,7 +114,10 @@ export class DistributedCacheService {
   }
 
   async keys(pattern?: string): Promise<string[]> {
-    const keys = Array.from(this.cache.keys());
+    const now = Date.now();
+    const keys = Array.from(this.cache.values())
+      .filter((entry) => !entry.expiresAt || entry.expiresAt.getTime() > now)
+      .map((entry) => entry.key);
 
     if (pattern) {
       const regex = new RegExp(pattern.replace("*", ".*"));
@@ -125,7 +128,7 @@ export class DistributedCacheService {
   }
 
   async size(): Promise<number> {
-    return this.cache.size;
+    return (await this.keys()).length;
   }
 
   async stats(): Promise<any> {
@@ -135,7 +138,7 @@ export class DistributedCacheService {
     return {
       nodeId: this.nodeId,
       isLeader: this.raftService.isLeader(),
-      size: this.cache.size,
+      size: await this.size(),
       memoryUsage: this.calculateMemoryUsage(),
       expiredCount: entries.filter((e) => e.expiresAt && e.expiresAt < now)
         .length,
@@ -153,8 +156,37 @@ export class DistributedCacheService {
     };
   }
 
-  // Internal method called by event handler to apply operations
+  snapshot() {
+    return Array.from(this.cache.values());
+  }
+
+  restore(rows: CacheEntry[]) {
+    if (!Array.isArray(rows)) throw new Error("Invalid cache snapshot");
+    const cache = new Map<string, CacheEntry>();
+    for (const row of rows) {
+      if (
+        typeof row?.key !== "string" ||
+        !Number.isSafeInteger(row.version) ||
+        !Number.isFinite(Date.parse(String(row.createdAt))) ||
+        (row.expiresAt !== undefined &&
+          !Number.isFinite(Date.parse(String(row.expiresAt))))
+      ) {
+        throw new Error("Invalid cache entry");
+      }
+      cache.set(row.key, {
+        ...row,
+        createdAt: new Date(row.createdAt),
+        expiresAt: row.expiresAt ? new Date(row.expiresAt) : undefined,
+      });
+    }
+    this.cache = cache;
+  }
+
   applyOperation(operation: CacheOperation) {
+    this.metrics.incrementCounter("cache_operations_committed_total", {
+      node: this.nodeId,
+      type: operation.type,
+    });
     switch (operation.type) {
       case "SET":
         this.applySet(operation);
@@ -173,7 +205,7 @@ export class DistributedCacheService {
 
   private applySet(operation: CacheOperation) {
     const { key, value, ttl } = operation;
-    const now = new Date();
+    const now = new Date(operation.timestamp);
 
     const entry: CacheEntry = {
       key: key!,
@@ -211,44 +243,31 @@ export class DistributedCacheService {
   private applyExpire(operation: CacheOperation) {
     const { key } = operation;
 
-    if (this.cache.delete(key!)) {
+    const expiry = this.cache.get(key!)?.expiresAt;
+    if (
+      expiry &&
+      expiry.getTime() <= operation.timestamp &&
+      this.cache.delete(key!)
+    ) {
       this.eventBus.emitCacheEvent("expire", key!);
       this.logger.debug(`Cache EXPIRE applied: ${key}`, "DistributedCache");
     }
   }
 
-  private startExpirationChecker() {
-    setInterval(() => {
-      const now = new Date();
-      const expiredKeys: string[] = [];
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
 
-      for (const [key, entry] of this.cache.entries()) {
-        if (entry.expiresAt && entry.expiresAt < now) {
-          expiredKeys.push(key);
-        }
+  private expireKeys() {
+    if (!this.raftService.isLeader()) return;
+    const timestamp = Date.now();
+    for (const [key, entry] of this.cache) {
+      if (entry.expiresAt && entry.expiresAt.getTime() <= timestamp) {
+        this.raftService
+          .propose({ type: "EXPIRE", key, timestamp })
+          .catch((error) => this.logger.error(String(error)));
       }
-
-      expiredKeys.forEach((key) => {
-        if (this.raftService.isLeader()) {
-          // Only leader proposes expiration
-          this.raftService.propose({
-            type: "EXPIRE",
-            key,
-            timestamp: Date.now(),
-          });
-        } else {
-          // Followers just remove locally
-          this.cache.delete(key);
-        }
-      });
-
-      if (expiredKeys.length > 0) {
-        this.logger.debug(
-          `Expired ${expiredKeys.length} cache entries`,
-          "DistributedCache",
-        );
-      }
-    }, 10000); // Check every 10 seconds
+    }
   }
 
   private calculateMemoryUsage(): number {
