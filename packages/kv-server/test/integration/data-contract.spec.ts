@@ -310,4 +310,55 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(await isolatedState.listKeys()).toEqual([]);
     expect(await isolatedRedis.get("unrelated-state")).toBe("must-survive");
   });
+
+  it("retains encrypted MVCC versions and tombstones across snapshots", async () => {
+    const state = isolatedState;
+    const start = state.getRevision();
+    const key = "versions";
+    await state.apply(
+      JSON.stringify({ type: "SET", key, value: "first-secret" }),
+    );
+    await state.apply(JSON.stringify({ type: "DELETE", key }));
+    await state.apply(
+      JSON.stringify({ type: "SET", key, value: "second-secret" }),
+    );
+    const saved = await state.getSnapshotData();
+    expect(saved.toString()).not.toContain("first-secret");
+    const expected = [
+      { revision: start + 1, deleted: false },
+      { revision: start + 2, deleted: true },
+      { revision: start + 3, deleted: false },
+    ];
+    expect(state.getVersions(key)).toEqual(expected);
+    await state.apply(JSON.stringify({ type: "DELETE", key }));
+    await state.applySnapshot(saved);
+    expect(state.getVersions(key)).toEqual(expected);
+    expect(await state.getValue(key)).toBe("second-secret");
+    const external = new KVStateMachine(app.get(EncryptionService), {
+      host: getGlobalRedisContext().container.getHost(),
+      port: getGlobalRedisContext().container.getMappedPort(6379),
+      db: 15,
+      keyPrefix: "audit-kv:",
+    });
+    try {
+      await expect(external.getSnapshotData()).rejects.toThrow(
+        "Missing version chain",
+      );
+    } finally {
+      await external.cleanup();
+    }
+    const malformed = JSON.parse(saved.toString());
+    malformed.revision = 0;
+    await expect(
+      state.applySnapshot(Buffer.from(JSON.stringify(malformed))),
+    ).rejects.toThrow("version");
+    expect(await state.getValue(key)).toBe("second-secret");
+    const legacy = {
+      version: 1,
+      timestamp: 1,
+      data: JSON.parse(saved.toString()).data,
+    };
+    await state.applySnapshot(Buffer.from(JSON.stringify(legacy)));
+    expect(state.getVersions(key)).toEqual([{ revision: 0, deleted: false }]);
+  });
 });
