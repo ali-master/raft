@@ -41,6 +41,7 @@ export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 export { type TcpEndpoint, TcpTransport } from "./network/tcp-transport";
 export { LevelStorage } from "./persistence/level-storage";
 export { MemoryStorage } from "./persistence/memory-storage";
+export { inspectArchive, recoverAt } from "./persistence/recovery-archive";
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";
 

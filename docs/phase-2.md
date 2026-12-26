@@ -113,3 +113,11 @@ Set `persistence.snapshotBlockBytes` to a positive integer such as 65536. The no
 Keep the manifest and snapshot-blocks directory together when backing up. Old blocks remain on disk. Do not remove individual blocks while any retained manifest references them. Older binaries cannot read the manifest. Disabling the option affects newly written files and leaves existing snapshots readable by this version.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t incremental`. Two checkpoints share a block. Recovery succeeds with incremental writing disabled and fails after a block is corrupted.
+
+## Point-in-time recovery
+
+Call `const bytes = await node.exportArchive()` on a running node. The archive contains the latest checkpoint and the contiguous suffix through the local applied index. Inspect the inclusive bounds using `const { clusterId, baseIndex, appliedIndex } = inspectArchive(bytes)`. Check the expected cluster and choose an index within those bounds. Run `await recoverAt(bytes, freshMachine, index)` on a new isolated application state machine. Omitting the index selects the latest applied state.
+
+Earlier history requires an older archive. The index is local to this cluster history and independent of wall clocks. Restore replays only application commands. It does not import membership, votes or terms into a live group. Dispose of the target on application error. Keep replay deterministic and disable external side effects. Budget RAM for the entire archive and base64 snapshot. Checksums detect corruption. Only load trusted archives.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "recovery archive"`.

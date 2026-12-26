@@ -3,7 +3,12 @@ import { vi, it, expect, describe, afterEach } from "vitest";
 import { writeFile, rm, readdir, mkdtemp, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RaftNode, RaftCommandType } from "../../src";
+import {
+  recoverAt,
+  RaftNode,
+  RaftCommandType,
+  inspectArchive,
+} from "../../src";
 import type { StateMachine, RaftConfiguration, LogEntry } from "../../src";
 import { WALRecovery, WALEngine } from "../../src/persistence";
 import { calculateChecksum } from "../../src/utils";
@@ -367,6 +372,32 @@ describe("Raft specification and durable state", () => {
     await restored.node.stop();
     for (const id of after) await writeFile(join(dir, id), "x");
     await expect(createNode(config)).rejects.toThrow("block checksum");
+  });
+
+  it("replays a recovery archive through a selected applied index without changing the source", async () => {
+    const { node, state } = await createNode();
+    await node.forceElection();
+    await node.appendLog(1);
+    const original = await node.exportArchive();
+    const empty = new State();
+    await recoverAt(original, empty, 1);
+    expect(empty.values).toEqual([]);
+    await node.createSnapshot();
+    const base = node.getLastApplied();
+    await node.appendLog(2);
+    await node.appendLog(3);
+    const archive = await node.exportArchive();
+    expect(inspectArchive(archive).baseIndex).toBe(base);
+    const target = new State();
+    await recoverAt(archive, target, base + 1);
+    expect(target.values).toEqual([1, 2]);
+    for (const i of [base - 1, base + 3])
+      await expect(recoverAt(archive, target, i)).rejects.toThrow("outside");
+    await expect(
+      recoverAt(Buffer.concat([archive, Buffer.from("x")]), target),
+    ).rejects.toThrow("checksum");
+    expect(target.values).toEqual([1, 2]);
+    expect(state.values).toEqual([1, 2, 3]);
   });
 
   it("reports snapshot persistence or state-machine failures to its caller", async () => {

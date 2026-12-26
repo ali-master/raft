@@ -2,6 +2,7 @@ import {
   stageSnapshot,
   readSnapshotFile,
 } from "../persistence/snapshot-blocks";
+import { encodeArchive } from "../persistence/recovery-archive";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
@@ -1672,6 +1673,38 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       // Maintenance cannot undo a command already committed and applied.
       await this.createSnapshot().catch(() => {});
     }
+  }
+
+  public exportArchive(): Promise<Buffer> {
+    const task = this.stateMachineTask.then(async () => {
+      if (!this.isRunning())
+        throw new RaftValidationException("Archive requires a running node");
+      const meta = this.latestSnapshotMeta;
+      const baseIndex = meta?.lastIncludedIndex ?? 0;
+      const appliedIndex = this.lastApplied;
+      const entries = this.log.getEntries(baseIndex + 1, appliedIndex + 1);
+      if (entries.length !== appliedIndex - baseIndex)
+        throw new RaftStorageException("Incomplete archive history");
+      const snapshot = meta
+        ? decodeSnapshot(
+            await readSnapshotFile(meta.filePath),
+            baseIndex,
+            meta.lastIncludedTerm,
+          ).data.toString("base64")
+        : null;
+      return encodeArchive({
+        clusterId: this.config.clusterId,
+        baseIndex,
+        appliedIndex,
+        entries,
+        snapshot,
+      });
+    });
+    this.stateMachineTask = task.then(
+      () => {},
+      () => {},
+    );
+    return task;
   }
 
   public createSnapshot(): Promise<void> {
