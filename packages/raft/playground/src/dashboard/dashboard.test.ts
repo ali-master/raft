@@ -1,4 +1,4 @@
-import { sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, inspectFrame, electionSteps, describeEvent     } from "./model";
+import { voteResponses, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, inspectFrame, electionSteps, describeEvent      } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -25,6 +25,7 @@ function node(id: string, role = "follower", running = true): DashboardNode {
     firstLogIndex: 1,
     weight: 1,
     weighted: false,
+    weights: {},
     peers: ["a", "b", "c"],
     configuration: { newPeers: ["a", "b", "c"] },
     value: 1,
@@ -150,7 +151,7 @@ describe("honest cluster presentation", () => {
       node("c", "follower", false),
     ];
     nodes[0]!.weighted = true;
-    nodes[2]!.weight = 4;
+    nodes[0]!.weights = {c:4};
     expect(quorumFor(nodes, []).healthy).toBe(false);
     nodes[0]!.weighted = false;
     nodes[0]!.configuration.oldPeers = ["c", "d", "a"];
@@ -472,4 +473,16 @@ test("topology separates RPC directions, failures and stale timing",()=>{
   expect(linkStatus(events,"a","b",first.time)).toBe("2 ms");
   expect(linkStatus(events,"b","a",first.time)).toBe("Failed");
   expect(linkStatus(events,"a","b",first.time+5001)).toBe("No sample");
+});
+
+test("visualizer counts missing weighted voters and filters duplicate and old votes",()=>{
+  const leader={...node("a","leader"),weighted:true,weights:{a:0.6,b:0.4,c:0.2}};
+  const q=quorumFor([leader],[]);
+  expect(q.healthy).toBe(false);
+  expect(q.groups[0].voters).toHaveLength(3);
+  const journal=new EventJournal();
+  journal.publish("vote_granted","a",{term:0,voter:"c"});
+  journal.publish("vote_denied","a",{term:1,voter:"b"});
+  journal.publish("vote_granted","a",{term:1,voter:"b"});
+  expect(voteResponses(journal.history.slice().reverse(),leader)).toBe("b granted");
 });

@@ -72,3 +72,7 @@ Each displayed frame checks for multiple leaders in a term, conflicts between co
 ## Network topology
 
 Select a node in the topology and expand **Link status**. Outbound and inbound columns describe which node initiated the RPC. Each value is the latest round-trip duration within five seconds of the frame. Offline and blocked states override samples. Failed requests and missing samples have separate labels. The topology timing test checks direction, pending sends, failure and expiry.
+
+## Voting quorum
+
+Expand **Voting quorum** to see voter weight and bidirectional reachability from the highest-term running leader. Joint membership requires strictly more than half of both voter sets. Missing voters count toward total weight. Weights come from the reference node's explicit configuration with the same fallback of one as the core. Reachability uses running state and simulated partitions. It cannot certify recent acknowledgements or account for all packet loss. Current-term vote replies are separately deduplicated by candidate and voter. Tests cover fractional weights, absent voters, joint majorities and duplicate responses.

@@ -681,7 +681,7 @@ function App() {
             }
             detail={
               quorum.total
-                ? `${quorum.required} of ${quorum.total} ${nodes[0]?.weighted ? "weight" : "votes"} required`
+                ? `${quorum.required} of ${quorum.total} ${(quorum.leader ?? nodes[0])?.weighted ? "weight" : "votes"} required`
                 : "Establishing quorum"
             }
           />

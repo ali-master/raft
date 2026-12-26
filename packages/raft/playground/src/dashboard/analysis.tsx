@@ -1,4 +1,4 @@
-import { safetyIssues, logDiff, electionSteps, describeEvent  } from "./model";
+import { voteResponses, safetyIssues, quorumFor, logDiff, electionSteps, describeEvent  } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
@@ -135,6 +135,48 @@ export function Analysis({
             Last 16 entries per node · term, command type and payload variant at
             each index
           </p>
+        </div>
+      </details>
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">Voting quorum</summary>
+        <div className="pt-4">
+          {quorumFor(state.nodes, state.blockedLinks).groups.map((group) => (
+            <div key={group.name} className="mb-3 space-y-2">
+              <p>
+                {group.name} · reachable {group.available} / {group.total} ·
+                requires more than {group.total / 2}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {group.voters.map((v) => (
+                  <span
+                    key={v.id}
+                    className={
+                      v.reachable
+                        ? "rounded bg-primary/10 p-2 text-primary"
+                        : "rounded bg-muted p-2"
+                    }
+                  >
+                    {v.id} × {v.weight} ·{" "}
+                    {v.reachable ? "reachable" : "unavailable"}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="text-muted-foreground">
+            Estimated connectivity from the leader. Observed replies in each
+            candidate's current term appear below.
+          </p>
+          {state.nodes.map((n) => {
+            const votes = voteResponses(events, n);
+            return (
+              votes && (
+                <p key={n.id}>
+                  {n.id} · T{n.term} · {votes}
+                </p>
+              )
+            );
+          })}
         </div>
       </details>
     </section>

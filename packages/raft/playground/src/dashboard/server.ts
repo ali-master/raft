@@ -208,6 +208,7 @@ export class PlaygroundDashboard {
             config.voting.weights?.[nodeId] ??
             config.voting.defaultWeight,
           weighted: config.voting.enableWeighting,
+          weights: config.voting.weights ?? {},
           peers: node.getPeers(),
           configuration: node.getActiveConfiguration(),
           metrics: this.metrics.get(nodeId),

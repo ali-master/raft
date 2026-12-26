@@ -63,30 +63,61 @@ export function quorumFor(nodes: DashboardNode[], blocked: string[]) {
   const reference = leader ?? nodes[0];
   const peers = reference?.configuration.newPeers ?? [];
   const weight = (id: string) =>
-    reference?.weighted
-      ? (nodes.find((node) => node.id === id)?.weight ?? 1)
-      : 1;
+    reference?.weighted ? (reference.weights[id] ?? 1) : 1;
   const reachable = (id: string) =>
     nodes.some((node) => node.id === id && node.running) &&
     !!leader &&
     !blocked.includes(`${leader.id}->${id}`) &&
     !blocked.includes(`${id}->${leader.id}`);
-  const total = peers.reduce((sum, id) => sum + weight(id), 0);
-  const available = peers
-    .filter(reachable)
-    .reduce((sum, id) => sum + weight(id), 0);
-  const oldPeers = reference?.configuration.oldPeers;
-  const oldMajority =
-    !oldPeers ||
-    oldPeers.filter(reachable).reduce((sum, id) => sum + weight(id), 0) >
-      oldPeers.reduce((sum, id) => sum + weight(id), 0) / 2;
+  const group = (name: string, ids: string[]) => {
+    const voters = ids.map((id) => ({
+      id,
+      weight: weight(id),
+      reachable: reachable(id),
+    }));
+    const total = voters.reduce((sum, v) => sum + v.weight, 0);
+    const available = voters.reduce(
+      (sum, v) => sum + (v.reachable ? v.weight : 0),
+      0,
+    );
+    return {
+      name,
+      voters,
+      total,
+      available,
+      healthy: total > 0 && available > total / 2,
+    };
+  };
+  const current = group("Current", peers);
+  const old = reference?.configuration.oldPeers;
+  const groups = old ? [current, group("Previous", old)] : [current];
   return {
     leader,
-    total,
-    available,
-    required: Math.floor(total / 2) + 1,
-    healthy: !!leader && available > total / 2 && oldMajority,
+    groups,
+    total: current.total,
+    available: current.available,
+    required: reference?.weighted
+      ? `Over ${current.total / 2}`
+      : Math.floor(current.total / 2) + 1,
+    healthy: !!leader && groups.every((g) => g.healthy),
   };
+}
+
+export function voteResponses(
+  events: ObservatoryEvent[],
+  candidate: DashboardNode,
+) {
+  const replies = new Map<string, string>();
+  for (const { nodeId, type, data } of events)
+    if (
+      nodeId === candidate.id &&
+      data.term === candidate.term &&
+      typeof data.voter === "string" &&
+      (type === "vote_granted" || type === "vote_denied") &&
+      !replies.has(data.voter)
+    )
+      replies.set(data.voter, type === "vote_granted" ? "granted" : "denied");
+  return [...replies].map(([id, result]) => `${id  } ${  result}`).join(" · ");
 }
 
 export function positions(nodes: DashboardNode[]) {
