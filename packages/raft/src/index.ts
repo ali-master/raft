@@ -37,8 +37,9 @@ export {
 } from "./exceptions";
 export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 
-export { LevelStorage } from "./persistence/level-storage";
 // Core exports
+export { type TcpEndpoint, TcpTransport } from "./network/tcp-transport";
+export { LevelStorage } from "./persistence/level-storage";
 export { MemoryStorage } from "./persistence/memory-storage";
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";

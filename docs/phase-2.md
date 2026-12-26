@@ -52,3 +52,32 @@ Set `config.transport` to a separate `RaftTransport` for each node and provide e
 The network layer enforces requestTimeout and aborts in-flight operations at shutdown. The default transport continues to discover peers through Redis. Supplying both a storage adapter and a transport bypasses Redis connections. When using the default configuration factory its Redis settings can remain at their defaults. Explicit membership determines whom to contact. Reachability is established by RPC responses.
 
 Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts test/network/raft-network.spec.ts`. Three nodes use an in-process transport and an unreachable Redis endpoint. The test verifies election, write, read, catch-up and shutdown. A stalled transport is cancelled at deadline and shutdown.
+
+## Native TCP with SQLite
+
+```ts
+import { Database } from "bun:sqlite"
+import { RaftEngine, RaftNode, SQLiteStorage, TcpTransport } from "@usex/raft"
+
+const peers = {
+  a: { host: "127.0.0.1", port: 8201 },
+  b: { host: "127.0.0.1", port: 8202 },
+  c: { host: "127.0.0.1", port: 8203 }
+}
+const id = "a"
+const config = RaftEngine.createDefaultConfiguration(id, "demo")
+config.peers = Object.keys(peers)
+config.persistence.dataDir = "./data-" + id
+const db = new Database(id + ".sqlite", { create: true })
+config.storage = new SQLiteStorage(db)
+config.transport = new TcpTransport(id, peers)
+const node = new RaftNode(config, stateMachine)
+await node.start()
+// At shutdown, await node.stop() before db.close().
+```
+
+Run one instance for each ID with its own state machine and files. The transport opens one TCP connection per RPC. A four-byte big-endian size precedes a JSON frame. Snapshot buffers use base64 and log timestamps are restored to dates. Configure the third constructor parameter to change the 16 MiB frame limit. Abort cancels a call and shutdown destroys active sockets.
+
+Use trusted, isolated test networks only. This transport is plaintext. Configured IDs are routing checks and cannot authenticate a sender. Do not expose these listeners publicly. Switching to TCP removes the Redis service requirement when a separate storage adapter is configured.
+
+Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts`. Three real loopback listeners and three SQLite files exercise election, Unicode, offline snapshot catch-up, a multi-packet transfer, quorum reads, size limits, cancellation and shutdown. Redis clients stay unconnected. The shared Vitest fixture itself still uses Docker.
