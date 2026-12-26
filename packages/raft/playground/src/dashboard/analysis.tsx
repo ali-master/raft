@@ -5,8 +5,8 @@ import {
   quorumFor,
   logDiff,
   lagBand,
-  electionSteps,
-  describeEvent,
+  incidentTimeline,
+  electionSteps, describeEvent 
 } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
@@ -259,6 +259,14 @@ export function Analysis({
           <WalCheck />
         </details>
       )}
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">
+          Incident timeline
+        </summary>
+        <div className="pt-4">
+          <IncidentTimeline events={events} />
+        </div>
+      </details>
     </section>
   );
 }
@@ -346,5 +354,25 @@ function WalCheck() {
         </details>
       ))}
     </div>
+  );
+}
+
+function IncidentTimeline({ events }: { events: ObservatoryEvent[] }) {
+  const rows = incidentTimeline(events);
+  if (!rows.length) return <p>No incidents or transitions retained.</p>;
+  return (
+    <ol className="max-h-80 overflow-y-auto space-y-3">
+      {rows.map(({ event, count }) => (
+        <li key={event.id} className="border-l pl-3">
+          <span className="mono text-primary">
+            #{event.id} · {new Date(event.time).toLocaleTimeString()} ·{" "}
+            {event.time - rows[0].event.time} ms
+          </span>
+          <p className="break-words">
+            {event.nodeId} · {describeEvent(event)} {count > 1 && `× ${  count}`}
+          </p>
+        </li>
+      ))}
+    </ol>
   );
 }

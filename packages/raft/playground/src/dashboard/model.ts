@@ -272,3 +272,33 @@ export function snapshotRows(events: ObservatoryEvent[]) {
     })
     .reverse();
 }
+
+export function incidentTimeline(events: ObservatoryEvent[]) {
+  const important = events
+    .filter((event) =>
+      event.type === "rpc"
+        ? ["failed", "blocked"].includes(String(event.data.phase))
+        : /^(action|action_complete|node_started|node_stopped|leadership_lost|leader_elected|election_timeout|state_change|error|corruption_detected|rolling_restart|peer_lost|configuration_changed|snapshot_created)$/.test(
+            event.type,
+          ),
+    )
+    .sort((a, b) => a.id - b.id);
+  const rows: { event: ObservatoryEvent; count: number; last: number }[] = [];
+  for (const event of important) {
+    const previous = rows.at(-1);
+    if (
+      event.type === "rpc" &&
+      previous?.event.type === "rpc" &&
+      previous.event.nodeId === event.nodeId &&
+      previous.event.data.target === event.data.target &&
+      previous.event.data.phase === event.data.phase &&
+      previous.event.data.kind === event.data.kind &&
+      event.time >= previous.last &&
+      event.time - previous.last <= 1000
+    ) {
+      previous.count++;
+      previous.last = event.time;
+    } else rows.push({ event, count: 1, last: event.time });
+  }
+  return rows.slice(-100);
+}

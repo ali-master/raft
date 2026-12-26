@@ -129,3 +129,7 @@ Add [alerts.yml](../ops/monitoring/alerts.yml) under Prometheus `rule_files`. Us
 - **RaftCommitGap** reports a spread above 100 entries for five minutes. Check follower progress and snapshot transfer.
 
 Use unique cluster IDs, scrape each node once and eliminate duplicate remote-write series. Run `cd ops/monitoring && promtool test rules alerts.test.yml` to check negative, pending, firing and cluster separation cases with synthetic time series.
+
+## Incident timeline
+
+Expand **Incident timeline** to correlate operator actions, failed RPCs, node changes, elections, errors and recovery. The latest 100 retained groups appear in journal order, with time relative to the first displayed group. Adjacent failures on the same route, method and phase within a second are grouped. Use time travel to pin a frame. Clock shifts can affect elapsed time, and omitted events limit conclusions about causality. The timeline test checks grouping on either side of a leader election.

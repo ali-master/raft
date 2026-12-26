@@ -1,4 +1,4 @@
-import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, electionSteps, describeEvent        } from "./model";
+import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, incidentTimeline, electionSteps, describeEvent         } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -499,4 +499,14 @@ test("snapshot explorer compares consecutive snapshots per node",()=>{
  const j=new EventJournal();
  for (const [nodeId,size] of [["a",100],["b",40],["a",90]] as const) j.publish("snapshot_created",nodeId,{size,lastIncludedTerm:1,lastIncludedIndex:size});
  expect(snapshotRows(j.history).map(r=>r.delta)).toEqual([-10,undefined,undefined]);
+});
+
+test("timeline groups adjacent failed sends without masking an election",()=>{
+ const j=new EventJournal();
+ const packet=()=>j.publish("rpc","a",{target:"b",kind:"heartbeat",phase:"failed"});
+ packet(); packet();
+ j.publish("leader_elected","c",{term:2});
+ j.publish("metrics_updated","a");
+ packet();
+ expect(incidentTimeline(j.history.slice().reverse()).map(row=>[row.event.id,row.count])).toEqual([[1,2],[3,1],[5,1]]);
 });
