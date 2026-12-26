@@ -167,6 +167,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly replications = new Map<string, Promise<void>>();
   private stateMachineTask: Promise<void> = Promise.resolve();
   private changingMembership = false;
+  private incomingSnapshot?: { identity: string; offset: number };
   private snapshotTask: Promise<void> | undefined;
 
   constructor(config: RaftConfiguration, stateMachine: StateMachine<TCommand>) {
@@ -1514,6 +1515,67 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     return task;
   }
 
+  private async receiveSnapshotChunk(
+    request: InstallSnapshotRequest,
+  ): Promise<Buffer | undefined> {
+    const {
+      term,
+      leaderId,
+      lastIncludedIndex,
+      lastIncludedTerm,
+      configuration,
+      offset,
+      done,
+      data,
+    } = request;
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      typeof done !== "boolean" ||
+      !Buffer.isBuffer(data) ||
+      (!done && !data.length) ||
+      !Number.isSafeInteger(lastIncludedIndex) ||
+      lastIncludedIndex < 1 ||
+      !Number.isSafeInteger(lastIncludedTerm) ||
+      lastIncludedTerm < 0 ||
+      lastIncludedTerm > term ||
+      (configuration !== undefined && !validMembership(configuration))
+    )
+      throw new RaftValidationException("Invalid snapshot membership or chunk");
+    const file = path.join(this.config.persistence.dataDir, "install.part");
+    const identity = JSON.stringify([
+      leaderId,
+      term,
+      lastIncludedIndex,
+      lastIncludedTerm,
+      configuration,
+    ]);
+    if (offset === 0) {
+      this.incomingSnapshot = undefined;
+      if (done) return data;
+      await fs.writeFile(file, data);
+    } else {
+      if (
+        this.incomingSnapshot?.identity !== identity ||
+        this.incomingSnapshot.offset !== offset
+      )
+        throw new RaftValidationException(
+          "Unexpected snapshot chunk offset or identity",
+        );
+      this.incomingSnapshot = undefined;
+      await fs.appendFile(file, data);
+    }
+    if (!done) {
+      this.incomingSnapshot = { identity, offset: offset + data.length };
+      return;
+    }
+    const result = await fs.readFile(file);
+    await fs.unlink(file);
+    if (result.length !== offset + data.length)
+      throw new RaftStorageException("Incomplete snapshot");
+    return result;
+  }
+
   private async installSnapshot(
     request: InstallSnapshotRequest,
   ): Promise<InstallSnapshotResponse> {
@@ -1561,18 +1623,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     this.lastLeaderId = request.leaderId;
     this.lastLeaderTerm = request.term;
 
-    // Placeholder: Save snapshot chunk request.data
-    // For now, we assume done=true and data is the full snapshot if not chunking
-    this.logger.info("Snapshot data received", {
-      offset: request.offset,
-      done: request.done,
-      dataSize: request.data.length,
-      leaderId: request.leaderId,
-    });
-
-    if (request.lastIncludedIndex <= this.lastApplied)
+    if (
+      request.lastIncludedIndex <= this.lastApplied ||
+      request.lastIncludedIndex < this.commitIndex
+    )
       return { term: this.currentTerm };
-    if (request.done) {
+    const snapshotData = await this.receiveSnapshotChunk(request);
+    if (snapshotData && request.term === this.currentTerm) {
       try {
         const snapshotDir = this.config.persistence.dataDir;
         const snapshotFileName = `snapshot-${request.lastIncludedTerm}-${request.lastIncludedIndex}.snap`;
@@ -1588,12 +1645,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         await fs.writeFile(
           `${snapshotFilePath}.tmp`,
           encodeSnapshot(
-            request.data,
+            snapshotData,
             configuration,
             request.lastIncludedIndex,
             request.lastIncludedTerm,
           ),
         );
+        if (request.term !== this.currentTerm)
+          return { term: this.currentTerm };
+        await this.stateMachine.applySnapshot(snapshotData);
         await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
         this.latestSnapshotMeta = {
@@ -1605,7 +1665,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           filePath: snapshotFilePath,
         });
 
-        await this.stateMachine.applySnapshot(request.data);
         this.committedConfiguration = configuration;
         this.logger.info("Applied snapshot to state machine", {
           lastIncludedIndex: request.lastIncludedIndex,

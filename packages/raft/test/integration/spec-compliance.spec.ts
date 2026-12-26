@@ -272,6 +272,39 @@ describe("Raft specification and durable state", () => {
     },
   );
 
+  it("assembles ordered snapshot chunks only for one boundary and leader", async () => {
+    const { node, state, config } = await createNode();
+    const first = {
+      term: 2,
+      leaderId: "leader",
+      lastIncludedIndex: 3,
+      lastIncludedTerm: 1,
+      offset: 0,
+      data: Buffer.from("[2,"),
+      done: false,
+    };
+    const last = { ...first, offset: 3, data: Buffer.from("8]"), done: true };
+    await expect(node.handleInstallSnapshot(last)).rejects.toThrow("offset");
+    await node.handleInstallSnapshot(first);
+    expect(state.values).toEqual([]);
+    expect(node.getCommitIndex()).toBe(0);
+    for (const invalid of [
+      { offset: 2 },
+      { offset: 4 },
+      { leaderId: "other" },
+      { lastIncludedIndex: 4 },
+    ]) {
+      await expect(
+        node.handleInstallSnapshot({ ...last, ...invalid }),
+      ).rejects.toThrow("offset or identity");
+    }
+    await node.handleInstallSnapshot(last);
+    expect(state.values).toEqual([2, 8]);
+    expect(node.getCommitIndex()).toBe(3);
+    await node.stop();
+    expect((await createNode(config)).state.values).toEqual([2, 8]);
+  });
+
   it("restores snapshot voters after losing Redis and refuses damaged files", async () => {
     const { node, config } = await createNode();
     const configuration = {

@@ -175,3 +175,9 @@ New .snap files have a RAFT1 header covering index, term, committed voting confi
 Legacy bare files and RPCs lack membership. They depend on the receiving node's persisted configuration. Preserve backups and generate a new snapshot while the original configuration is available before relying on snapshot-only recovery. Older binaries cannot read the new disk header.
 
 Run `bun run --cwd packages/raft test run test/snapshot.spec.ts test/integration/spec-compliance.spec.ts`. Tests change membership after snapshot creation, transfer the earlier voter set, restore joint voters without Redis, and reject damaged data.
+
+## InstallSnapshot reception
+
+Offset zero starts or replaces a transfer. Each next chunk must match leader, term, snapshot boundary, voter configuration and next byte offset. The follower writes partial data to install.part and installs a complete buffer only on done. A process restart requires restarting at byte zero. A partial file may remain until the next transfer. The built-in sender still sends one complete buffer. Application restore requires memory for the whole snapshot.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t chunks`. The test rejects gaps, overlaps, a changed boundary and a changed sender, then verifies installation and restart.
