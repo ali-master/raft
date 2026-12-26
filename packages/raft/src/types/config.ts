@@ -8,6 +8,7 @@ export interface RaftConfiguration {
   electionTimeout: [number, number]; // [min, max] in ms
   heartbeatInterval: number;
   checkQuorum?: boolean;
+  electionPriority?: number;
   maxLogEntries?: number;
   snapshotThreshold?: number;
   peers?: string[];

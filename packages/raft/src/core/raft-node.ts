@@ -201,6 +201,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       )
         throw new RaftValidationException("Invalid replication limit");
     }
+    const priority = config.electionPriority ?? 0;
+    if (!Number.isFinite(priority) || priority < 0 || priority > 1)
+      throw new RaftValidationException(
+        "Election priority must be between zero and one",
+      );
     this.config = config;
     if (
       Object.values(config.voting.weights ?? {}).some(
@@ -948,7 +953,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private getRandomElectionTimeout(): number {
     const [min, max] = this.config.electionTimeout;
-    return Math.floor(Math.random() * (max - min + 1)) + min;
+    // Bias the draw toward the lower bound while keeping randomized timeouts.
+    const draw = Math.random() ** (1 + (this.config.electionPriority ?? 0));
+    return Math.floor(draw * (max - min + 1)) + min;
   }
 
   private async startElection(triggeredByTimeoutNow = false): Promise<void> {

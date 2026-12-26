@@ -61,3 +61,9 @@ Call `await node.drain(targetPeerId)` before maintenance. A leader stops admitti
 Draining does not remove a voter. Maintain a live majority throughout maintenance and call `start()` to rejoin. A two-voter cluster loses write availability while either voter is down.
 
 Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t drains`. The test exercises failed target selection, write rejection during handover, writes on the new leader and convergence after restarting the drained member.
+
+## Election priority
+
+Configure `electionPriority` from zero to one per node. Zero keeps uniform random election delays. A higher value raises the random sample to the power of one plus the priority before mapping it into the configured millisecond range. At priority one, the median draw is a quarter of the range above the minimum. The existing pre-vote, log freshness and voting rules remain in effect. An explicit transfer still uses TimeoutNow. Priority is a preference and cannot ensure which node wins.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t priority` to check uniform and prioritized samples, endpoints and invalid values.

@@ -224,6 +224,23 @@ describe("Raft specification and durable state", () => {
     expect(state.values).toEqual([1, 3]);
   });
 
+  it("biases election timing by priority within the configured bounds", async () => {
+    const { node, config } = await createNode();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    expect(node.getRandomElectionTimeout()).toBe(15000);
+    config.electionPriority = 1;
+    expect(node.getRandomElectionTimeout()).toBe(12500);
+    random.mockReturnValue(0);
+    expect(node.getRandomElectionTimeout()).toBe(10000);
+    random.mockReturnValue(1 - Number.EPSILON);
+    expect(node.getRandomElectionTimeout()).toBe(20000);
+    random.mockRestore();
+    for (const electionPriority of [-1, 1.1, NaN])
+      expect(
+        () => new RaftNode({ ...config, electionPriority }, new State()),
+      ).toThrow("priority");
+  });
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();
