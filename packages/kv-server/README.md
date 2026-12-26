@@ -7,7 +7,7 @@
 
 This workspace is a Bun-run NestJS/Fastify application. Use its HTTP API to set, read, list and delete string values. Writes go through Raft; reads query the local application Redis store. You do not need to implement a state machine or use Nest decorators to call this server.
 
-**Experimental:** application-key isolation, snapshot restore, health checks, OpenAPI schemas and consensus recovery have known defects. Start with a dedicated Redis instance and disposable data. Reads have no verified quorum barrier, so they are not guaranteed linearizable. The concrete limitations below are part of the current API contract.
+**Experimental:** application-key isolation, snapshot restore, consensus recovery have known defects. Start with a dedicated Redis instance and disposable data. Reads have no verified quorum barrier, so they are not guaranteed linearizable. The concrete limitations below are part of the current API contract.
 
 ## Contents
 
@@ -165,7 +165,7 @@ An entry contains `term`, `index`, `commandType`, `commandPayload`, `timestamp`,
 - JSON: `GET /api/docs/openapi.json`
 - YAML: `GET /api/docs/openapi.yaml`
 
-The schema currently omits the KV POST body and several response schemas. Consequently generated client responses can be `unknown`, and the generated POST validator rejects a valid `{ value: "..." }` before sending it. The [SDK guide](../kv-server-sdk/README.md) includes working read/delete examples and a Fetch write workaround.
+KV operations describe a required string write body, plain text reads, JSON null on absence and a JSON array of keys. Regenerate the [SDK](../kv-server-sdk/README.md) from this server after upgrading.
 
 ## TypeScript client example
 
@@ -276,7 +276,7 @@ The application KV store does **not** gain namespace isolation from this Raft pr
 | HTTP `500` on a write | Check leadership, storage and replication. Read back the result before retrying a write with an unknown outcome. |
 | HTTP `429`                                                     | Default rate limit is 600 requests per minute per rate-limit client identity. Back off.                                                                                                   |
 | GET returns JSON `null`                                        | Key absent; this is `200`, not `404`.                                                                                                                                                     |
-| SDK says `expected never, received object`                     | Incomplete OpenAPI POST body schema; use the checked Fetch example.                                                                                                                       |
+| SDK says `expected never, received object`                     | Regenerate the SDK against this server to update the POST schema.                                                                                                                       |
 | Readiness is failing but liveness is OK                        | Readiness performs a write and consensus check; process reachability alone is not readiness.                                                                                              |
 | Unrelated keys appear / data disappears on restore             | Application DB isolation defect; use a dedicated database/instance.                                                                                                                       |
 

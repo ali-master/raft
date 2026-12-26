@@ -1,5 +1,5 @@
 import { Post, Param, Get, Delete, Controller, Body } from "@nestjs/common";
-import { ApiTags, ApiResponse, ApiOperation } from "@nestjs/swagger";
+import { ApiTags, ApiResponse, ApiOperation, ApiBody } from "@nestjs/swagger";
 import { KVStoreService } from "./kv-store.service";
 
 import { IsString } from "class-validator";
@@ -16,6 +16,15 @@ export class KVStoreController {
 
   @Post(":key")
   @ApiOperation({ summary: "Set a value for a key" })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["value"],
+      properties: { value: { type: "string" } },
+      additionalProperties: false,
+    },
+  })
+  @ApiResponse({ status: 400, description: "Invalid write body" })
   @ApiResponse({ status: 201, description: "Value set successfully" })
   async setValue(
     @Param("key") key: string,
@@ -26,7 +35,16 @@ export class KVStoreController {
 
   @Get(":key")
   @ApiOperation({ summary: "Get a value by key" })
-  @ApiResponse({ status: 200, description: "Value retrieved successfully" })
+  @ApiResponse({
+    status: 200,
+    description: "Value or null for a missing key",
+    content: {
+      "text/plain": { schema: { type: "string" } },
+      "application/json": {
+        schema: { type: "string", nullable: true, enum: [null] },
+      },
+    },
+  })
   async getValue(@Param("key") key: string): Promise<string | null> {
     return this.kvStoreService.getValue(key);
   }
@@ -40,7 +58,11 @@ export class KVStoreController {
 
   @Get()
   @ApiOperation({ summary: "List all keys" })
-  @ApiResponse({ status: 200, description: "Keys retrieved successfully" })
+  @ApiResponse({
+    status: 200,
+    description: "Keys retrieved successfully",
+    type: [String],
+  })
   async listKeys(): Promise<string[]> {
     return this.kvStoreService.listKeys();
   }

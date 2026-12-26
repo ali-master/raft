@@ -172,6 +172,8 @@ import { kvStoreControllerGetValue, kvStoreControllerListKeys } from "./client/s
 const baseUrl = process.argv[2];
 const response = await kvStoreControllerGetValue({ baseUrl, path: { key: "sdk-read" }, throwOnError: true });
 assert.equal(response.data, "SDK data");
+const missing = await kvStoreControllerGetValue({ baseUrl, path: { key: "sdk-absent" }, throwOnError: true });
+assert.equal(missing.data, null);
 const keys = await kvStoreControllerListKeys({ baseUrl, throwOnError: true });
 assert.ok(keys.data.includes("sdk-read"));
 `,
@@ -212,7 +214,15 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   it("documents the actual body and return types for SDK generation", () => {
     const route = document.paths["/kv/{key}"]!;
     expect.soft(route.post?.requestBody).toMatchObject({
-      content: { "application/json": { schema: { type: "object" } } },
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["value"],
+            properties: { value: { type: "string" } },
+          },
+        },
+      },
     });
     expect.soft(route.get?.responses["200"]).toHaveProperty("content");
     expect(document.paths["/kv"]?.get?.responses["200"]).toHaveProperty(

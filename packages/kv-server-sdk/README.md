@@ -7,7 +7,7 @@
 
 This workspace generates a Fetch client, TypeScript types, Zod validators, schemas, and response transformers from a running KV server. Generate the client before importing the package: generated code is not checked in.
 
-The current server contract supports generated reads, listing, and deletion. Its OpenAPI document omits write request bodies, so generated POST validators reject valid bodies. The quick start uses Fetch for writes and the generated SDK for reads and deletion.
+Regenerate against your server to get typed writes, string or null reads, key lists and deletion.
 
 ## Contents
 
@@ -48,6 +48,7 @@ Save as `example.ts` in the SDK package. It writes a string, reads it through th
 
 ```typescript
 import {
+  kvStoreControllerSetValue,
   kvStoreControllerDeleteValue,
   kvStoreControllerGetValue,
   kvStoreControllerListKeys,
@@ -57,15 +58,12 @@ const baseUrl = process.env.KV_URL ?? "http://127.0.0.1:3000";
 const key = "readme:sdk-example";
 const value = JSON.stringify({ theme: "dark" });
 
-// The current OpenAPI write schema has no body. Use the actual HTTP contract.
-const write = await fetch(`${baseUrl}/kv/${encodeURIComponent(key)}`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ value }),
+await kvStoreControllerSetValue({
+  baseUrl,
+  path: { key },
+  body: { value },
+  throwOnError: true,
 });
-if (!write.ok)
-  throw new Error(`Write failed: ${write.status} ${await write.text()}`);
-// Successful writes return an empty body: do not call write.json().
 
 const read = await kvStoreControllerGetValue({
   baseUrl,
@@ -162,12 +160,12 @@ These are the exact function names produced by the current server schema. All re
 
 | Function                                | Request                                 | Successful behavior                                                                             |
 | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `kvStoreControllerGetValue(options)`    | `GET /kv/{key}`; requires `path.key`    | 200, string or `null`; generated data type is `unknown`                                         |
-| `kvStoreControllerListKeys(options?)`   | `GET /kv`                               | 200, string array; generated data type is `unknown`                                             |
-| `kvStoreControllerDeleteValue(options)` | `DELETE /kv/{key}`; requires `path.key` | 200, empty body; deleting an absent key also succeeds                                           |
-| `kvStoreControllerSetValue(options)`    | `POST /kv/{key}`; requires `path.key`   | Server expects `{ value: string }`, returns 201 empty; generated body type is currently `never` |
+| `kvStoreControllerGetValue(options)` | GET with path.key | 200 with a string or JSON null |
+| `kvStoreControllerListKeys(options?)` | GET /kv | 200 with a string array |
+| `kvStoreControllerDeleteValue(options)` | DELETE with path.key | 200 with an empty body even if absent |
+| `kvStoreControllerSetValue(options)` | POST with path.key and body.value (string) | 201 with an empty body |
 
-Do not cast the POST body to `any` or disable validators to hide the missing contract. Use the Fetch write above until the server declares a request-body schema and you regenerate. The server also does not guarantee a consistent 4xx response for malformed write bodies; validate input in your application.
+The server rejects extra fields and non-string values with HTTP 400.
 
 ### Node information and health
 
@@ -203,7 +201,7 @@ The root exports operation functions and their generated types. Examples:
 - `HealthControllerCheckErrors`: documented health errors.
 - `Options<TData, ThrowOnError>`: SDK options.
 
-Types describe only what the OpenAPI document declares. Most KV and Raft response schemas currently become `unknown`; narrow them before use, as the quick start does. An imported TypeScript interface is not runtime JSON validation. Date transformers affect only fields declared as dates.
+Types describe only what the OpenAPI document declares. Some Raft response schemas currently become `unknown`; narrow them before use, as the quick start does. An imported TypeScript interface is not runtime JSON validation. Date transformers affect only fields declared as dates.
 
 After server contract changes, regenerate, rebuild, and run a real round trip. Keep generated artifacts aligned with the server schema version.
 
@@ -224,7 +222,7 @@ The package test command permits zero tests. The build prints a skip message whe
 | --------------------------------------- | --------------------------------------------------------------- |
 | Package cannot be imported              | Generate, build, then install/link the local package            |
 | URL cannot be parsed                    | Set `baseUrl` to the server origin                              |
-| POST body rejected before a request     | Current schema omission; use the Fetch write above              |
+| POST body rejected before a request     | Regenerate against the updated server and pass a string value              |
 | `data` is `unknown`                     | Narrow it with runtime checks                                   |
 | Write fails on a follower               | Send writes to a running leader; check `raftControllerIsLeader` |
 | Empty response cannot be parsed as JSON | Check status only for write/delete operations                   |

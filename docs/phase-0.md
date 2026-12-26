@@ -153,3 +153,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 The POST body uses class-validator and the existing global Nest whitelist. Values must be strings. Missing fields, numeric values, nulls, objects and extra properties fail with 400 before encryption and consensus.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "invalid HTTP|Unicode values"`. The checks cover Unicode, no invalid key creation and no advance of the commit index on validation errors.
+
+## Generated KV client
+
+Generate against the running server after upgrading. The SDK workspace tracks generator settings and leaves output local. A present value uses text/plain, absence uses JSON null and listing returns a JSON string array. POST requires a string value and rejects extra fields. Successful writes and deletes have no body.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t SDK` with Docker. It generates and compiles a fresh client, checks the schema, and exercises writes, reads, missing keys and listing over HTTP with validators enabled.
