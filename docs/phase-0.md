@@ -57,3 +57,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 The WAL size limit triggers a compaction attempt. The engine flushes pending entries and requires a snapshot marker with accessible file data or inline bytes. It removes only complete inactive segments containing log entries covered by that snapshot. Mixed segments, votes, commit metadata, newer entries and the active segment remain. The size limit is a soft threshold. Monitor available space because metadata-heavy segments may prevent reclamation.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/persistence/` to exercise all nine original core cases and WAL regressions. Compaction tests reopen the WAL with no snapshot and with a snapshot covering half of the log, then verify the vote, term and exact remaining indices.
+
+## WAL corruption detection
+
+Startup and compaction reject unreadable segments, missing or inconsistent metadata, malformed records, byte-count mismatches and invalid checksums when checksums are enabled. Preserve the affected data directory for diagnosis. If the file and sidecar cannot be restored as a consistent pair, rebuild from a verified peer or backup. A crash between writes may leave an inconsistent pair and require recovery.
+
+Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts`. The tests reopen a modified file, malformed JSON, a truncated segment and a segment with a missing metadata file.

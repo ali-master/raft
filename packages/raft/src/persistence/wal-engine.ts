@@ -232,13 +232,21 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
 
   private async loadSegments(): Promise<void> {
     const files = await fs.readdir(this.options.dataDir);
-    const segmentFiles = files.filter((f) => f.endsWith(".wal"));
-
-    for (const file of segmentFiles) {
-      const metadata = await this.readSegmentMetadata(file);
-      if (metadata) {
-        this.segments.set(metadata.id, metadata);
-      }
+    for (const file of files) {
+      if (!file.endsWith(".wal")) continue;
+      const id = file.slice(0, -4);
+      const content = await fs.readFile(this.getMetadataPath(id), "utf-8");
+      const segment = JSON.parse(content) as WALSegment;
+      if (
+        segment.id !== id ||
+        !Object.values(WALSegmentStatus).includes(segment.status) ||
+        !Number.isSafeInteger(segment.startSequence) ||
+        !Number.isSafeInteger(segment.endSequence) ||
+        segment.startSequence < 1 ||
+        segment.endSequence < segment.startSequence - 1
+      )
+        throw new Error(`Invalid WAL segment metadata: ${id}`);
+      this.segments.set(id, segment);
     }
   }
 
@@ -352,39 +360,31 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
   }
 
   private async readSegment(segment: WALSegment): Promise<WALEntry[]> {
-    const segmentPath = this.getSegmentPath(segment.id);
-
-    try {
-      const content = await fs.readFile(segmentPath, "utf-8");
-      const lines = content.split("\n").filter((line) => line.trim());
-
-      const entries: WALEntry[] = [];
-      for (const line of lines) {
-        try {
-          const entry = JSON.parse(line) as WALEntry;
-          // Deserialize the data back to proper types
-          entry.data = this.deserializeData(entry.data);
-
-          if (this.options.checksumEnabled && !this.verifyChecksum(entry)) {
-            this.logger.warn("Checksum verification failed", {
-              sequence: entry.sequence,
-            });
-            continue;
-          }
-          entries.push(entry);
-        } catch (error) {
-          this.logger.error("Failed to parse WAL entry", { error, line });
-        }
+    const content = await fs.readFile(this.getSegmentPath(segment.id), "utf-8");
+    const entries: WALEntry[] = [];
+    for (const line of content.split("\n")) {
+      if (!line) continue;
+      const entry = JSON.parse(line) as WALEntry;
+      if (
+        !Object.values(WALEntryType).includes(entry.type) ||
+        !Number.isSafeInteger(entry.sequence) ||
+        entry.sequence < 1 ||
+        !entry.data ||
+        typeof entry.data !== "object"
+      )
+        throw new Error(`Invalid WAL record in segment ${segment.id}`);
+      entry.data = this.deserializeData(entry.data);
+      if (!this.verifyChecksum(entry)) {
+        throw new Error(
+          `WAL checksum mismatch in ${segment.id} at sequence ${entry.sequence}`,
+        );
       }
-
-      return entries;
-    } catch (error) {
-      // File doesn't exist yet - return empty array
-      if ((error as any).code === "ENOENT") {
-        return [];
-      }
-      throw error;
+      entries.push(entry);
     }
+    if (Buffer.byteLength(content) !== segment.size) {
+      throw new Error(`WAL size mismatch in segment ${segment.id}`);
+    }
+    return entries;
   }
 
   private async removeSegment(segmentId: string): Promise<void> {
@@ -420,20 +420,6 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
 
   private async updateSegmentMetadata(segment: WALSegment): Promise<void> {
     await this.writeSegmentMetadata(segment);
-  }
-
-  private async readSegmentMetadata(
-    filename: string,
-  ): Promise<WALSegment | null> {
-    try {
-      const segmentId = filename.replace(".wal", "");
-      const metadataPath = this.getMetadataPath(segmentId);
-      const content = await fs.readFile(metadataPath, "utf-8");
-      return JSON.parse(content) as WALSegment;
-    } catch (error) {
-      this.logger.error("Failed to read segment metadata", { error, filename });
-      return null;
-    }
   }
 
   private getSegmentsInRange(

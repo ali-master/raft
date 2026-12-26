@@ -318,15 +318,31 @@ describe("wALEngine", () => {
         await fs.writeFile(filePath, content);
       }
 
-      // Create new engine to read corrupted data
-      const newEngine = new WALEngine(walOptions, logger);
-      await newEngine.initialize();
-
-      const entries = await newEngine.readEntries(0);
-      // Should skip entries with invalid checksums
-      expect(entries).toHaveLength(0);
-
-      await newEngine.close();
+      await expect(
+        new WALEngine(walOptions, logger).initialize(),
+      ).rejects.toThrow("WAL checksum mismatch");
     });
+
+    it.each(["invalid JSON", "missing metadata", "truncated segment"])(
+      "refuses to open a WAL with %s",
+      async (failure) => {
+        await walEngine.appendMetadata({
+          term: 4,
+          votedFor: "a",
+          commitIndex: 0,
+        });
+        await walEngine.close();
+        const files = await fs.readdir(testDataDir);
+        const segment = files.find((file) => file.endsWith(".wal"))!;
+        const filename = path.join(testDataDir, segment);
+        if (failure === "missing metadata")
+          await fs.unlink(filename.replace(/\.wal$/, ".meta"));
+        else
+          await fs.writeFile(filename, failure === "invalid JSON" ? "{" : "");
+        await expect(
+          new WALEngine(walOptions, logger).initialize(),
+        ).rejects.toThrow();
+      },
+    );
   });
 });
