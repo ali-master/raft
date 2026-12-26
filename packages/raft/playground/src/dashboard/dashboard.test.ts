@@ -1,8 +1,8 @@
+import { sampleHistory, quorumFor, positions, inspectFrame, electionSteps, describeEvent  } from "./model";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
 import { ClusterManager } from "../utils/cluster-manager";
-import { sampleHistory, quorumFor, positions, inspectFrame, describeEvent } from "./model";
 import type { DashboardNode } from "./model";
 import { DashboardMetrics } from "./metrics";
 
@@ -341,4 +341,17 @@ test("time travel samples bounded session frames and isolates history from later
   expect(view.state.controls).toBe(false);
   expect(baseline.controls).toBe(true);
   expect(sampleHistory(frames, {...baseline, sessionId: crypto.randomUUID()})).toHaveLength(1);
+});
+
+test("election replay orders vote packets and transitions by sequence across terms", () => {
+  const journal = new EventJournal();
+  journal.publish("state_change", "a", {state:"candidate",term:2});
+  journal.publish("rpc","a",{kind:"heartbeat"});
+  journal.publish("rpc","a",{kind:"request_vote"});
+  journal.publish("vote_granted", "a", {term:2,voter:"b"});
+  journal.publish("leader_elected","a",{term:2});
+  journal.publish("leadership_lost","a",{term:3});
+  const feed = journal.history.slice().reverse();
+  expect(electionSteps(feed).map(step=>step.id)).toEqual([1,3,4,5,6]);
+  expect(feed[0].id).toBe(6);
 });

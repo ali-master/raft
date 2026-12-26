@@ -1,4 +1,5 @@
 import { quorumFor, isHeartbeat, inspectFrame, eventFamily, describeEvent  } from "./model";
+import { Analysis } from "./analysis";
 import { useState, useEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -531,6 +532,8 @@ function App() {
             {review ? "Return to live" : "Latest"}
           </Button>
         </div>}
+
+        {state && <Analysis key={state.sessionId + (review ? state.time : "live")} state={state} events={events} />}
 
         {(notice ||
           startupError ||

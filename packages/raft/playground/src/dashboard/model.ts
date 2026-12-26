@@ -115,14 +115,28 @@ export function connectionPath(
 export function sampleHistory(history: DashboardState[], next: DashboardState) {
   const last = history.at(-1);
   if (!last || last.sessionId !== next.sessionId) return [next];
-  if (next.time - last.time < 1000 && next.status === last.status) return history;
+  if (next.time - last.time < 1000 && next.status === last.status)
+    return history;
   return [...history.slice(-119), next];
 }
 
-export function inspectFrame(state: DashboardState, events: ObservatoryEvent[]) {
+export function inspectFrame(
+  state: DashboardState,
+  events: ObservatoryEvent[],
+) {
   return {
     state: { ...state, controls: false },
-    events: events.filter(event => event.id <= state.totalEvents),
+    events: events.filter((event) => event.id <= state.totalEvents),
     packets: [],
   };
+}
+
+export function electionSteps(events: ObservatoryEvent[]) {
+  return events
+    .filter(
+      (event) =>
+        eventFamily(event) === "consensus" ||
+        (event.type === "rpc" && /vote/.test(String(event.data.kind))),
+    )
+    .sort((a, b) => a.id - b.id);
 }

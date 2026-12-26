@@ -31,7 +31,7 @@ export function useObservatory() {
         setPackets([]);
         setOmitted(0);
       }
-      setHistory(previous => sampleHistory(previous, next));
+      setHistory((previous) => sampleHistory(previous, next));
       setState(next);
       setConnected(true);
       setPackets((previous) =>
