@@ -139,3 +139,11 @@ Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts` to chec
 Use `new WebSocketTransport(id, endpoints, maxFrameBytes, codec)` with the TCP address map, optional limit (16 MiB by default) and matching codecs (JSON by default). Each RPC opens one binary WebSocket at the root path. Clients require a known peer and a running listener. The receiving side closes idle sockets after 30 seconds. Shutdown terminates pending requests. Use a private, trusted network or authenticated tunnel. The built-in endpoint speaks plaintext ws and validates claimed sender IDs without authenticating them.
 
 Run `bun run --cwd packages/raft test run test/integration/websocket.spec.ts` for voting, unknown peer rejection, restart and deadline cancellation.
+
+## gRPC
+
+Configure `new GrpcTransport(id, endpoints, maxFrameBytes, codec, tls)` using the TCP endpoint map. The last three parameters are optional. Defaults are 16 MiB, JSON and insecure channels for private development. Supply matching `{ client, server }` credentials from `@grpc/grpc-js` on secured deployments. Restrict peer access at the network layer. Credentials alone do not bind a claimed Raft ID to a certificate. Channels are cached by peer ID, so restart the transport when addresses change.
+
+The exported `grpcSchema` defines unary `/raft.Transport/Exchange` with Protobuf `Frame { bytes data = 1; }` in both directions. The bytes contain the configured RPC encoding. Both sides must select the same codec. Cancellation propagates to the unary call. Never infer that a cancelled RPC had no effect.
+
+Run `bun run --cwd packages/raft test run test/integration/grpc.spec.ts` for loopback voting, invalid destinations, shutdown, restart and cancellation.

@@ -37,6 +37,7 @@ export {
 } from "./exceptions";
 export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 
+export { grpcSchema, GrpcTransport } from "./network/grpc-transport";
 export { type TcpEndpoint, TcpTransport } from "./network/tcp-transport";
 export { WebSocketTransport } from "./network/websocket-transport";
 // Core exports
@@ -49,12 +50,12 @@ export {
 export { LevelStorage } from "./persistence/level-storage";
 export { MemoryStorage } from "./persistence/memory-storage";
 export { inspectArchive, recoverAt } from "./persistence/recovery-archive";
+
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 
 export { RaftEngine } from "./raft-engine";
 
 export { RaftEngine as RaftConsensusLibrary } from "./raft-engine";
-
 // Services
 export { RaftLogger } from "./services/logger";
 // Types
