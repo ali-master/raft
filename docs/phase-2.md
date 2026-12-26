@@ -183,3 +183,11 @@ Wrap a transport with `new ThrottledTransport(transport, 2 * 1024 * 1024, jsonCo
 Nonempty appends and snapshot transfers queue in order for their estimated transmission duration. Empty heartbeats and election RPCs bypass the queue. Queue time counts toward the request deadline. Set chunk sizes and timeouts so at least one full frame can pass. Cancellation while queued prevents dispatch. Shutdown cancels pending waits.
 
 Run `bun run --cwd packages/raft test run test/integration/throttle.spec.ts` for serialized sends, bypass and cancellation.
+
+## DNS discovery
+
+Use `const endpoints = await discoverSrv("_raft._tcp.example.org")` at startup. Keys default to lowercase target names without a trailing dot. Supply an ID mapper such as `host => host.split(".")[0]!` for unique short hostnames. The optional third parameter replaces the Node SRV resolver. Each target remains individually addressable. DNS priority and weight do not affect Raft elections.
+
+Validate that the expected local and remote IDs exist before constructing the transport. Set `config.peers` from the agreed membership. An empty answer or conflicting addresses for one ID rejects the lookup. Refresh explicitly and keep the last valid map on lookup failures. Changing voters still requires a committed configuration change. Use trusted DNS and authenticated transport.
+
+Run `bun run --cwd packages/raft test run test/integration/srv.spec.ts` with deterministic resolver fixtures.
