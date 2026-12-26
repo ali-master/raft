@@ -87,6 +87,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private electionInProgress = false;
   private readonly replications = new Map<string, Promise<void>>();
   private stateMachineTask: Promise<void> = Promise.resolve();
+  private changingMembership = false;
   private snapshotTask: Promise<void> | undefined;
 
   constructor(config: RaftConfiguration, stateMachine: StateMachine<TCommand>) {
@@ -1667,12 +1668,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
 
     if (
+      this.changingMembership ||
       !this.activeConfiguration.newPeers ||
       this.activeConfiguration.oldPeers
     ) {
       // oldPeers being set means we are already in a joint configuration.
       throw new RaftValidationException(
-        "Cannot initiate a new configuration change while already in a joint configuration state.",
+        "A membership change is already in progress.",
       );
     }
 
@@ -1693,6 +1695,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       newPeers: cNew,
     };
 
+    this.changingMembership = true;
     try {
       const jointConfigLogIndex = await this.log.appendEntry(
         this.currentTerm,
@@ -1799,9 +1802,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       this.logger.error("Failed cluster configuration change process", {
         error,
       });
-      // Consider how to handle partial failure (e.g., C_joint committed but C_new failed).
-      // Raft protocol suggests C_joint remains active. Retrying C_new might be an option.
       throw error;
+    } finally {
+      this.changingMembership = false;
     }
   }
 

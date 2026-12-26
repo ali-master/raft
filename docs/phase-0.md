@@ -33,3 +33,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 AppendEntries may wait during a term transition. Followers serialize the log update with snapshot installation and state-machine application, check the term and role after asynchronous work and refuse to replace a committed entry from a different term. A failed response reports the current term. A sender observing a newer term must step down.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "old AppendEntries|committed prefix"`. One request pauses during discovery while a newer term commits. A second test attempts to replace committed history with a higher-term entry.
+
+## R6 — Concurrent membership requests
+
+The leader reserves the transition before the first asynchronous append. A second request fails without entering the log. The reservation ends on success or error. A joint configuration still blocks new requests if the transition was interrupted. Inspect the active configuration before retrying.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "serializes concurrent"` to verify one accepted request, one rejection, a single joint record and a successful subsequent request.

@@ -235,6 +235,9 @@ describe("Raft specification and durable state", () => {
         (log) => (log.commandPayload as { oldPeers?: string[] }).oldPeers,
       ),
     ).toHaveLength(1);
+    await expect(
+      node.changeClusterConfiguration([node.getNodeId()]),
+    ).resolves.toBeUndefined();
   });
 
   it("does not resurrect a conflicting suffix from WAL after installing a snapshot", async () => {
