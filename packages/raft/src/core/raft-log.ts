@@ -44,7 +44,40 @@ export class RaftLog<TCommand = unknown> {
     }
   }
 
-  public async appendEntry(
+  private writes = Promise.resolve();
+
+  private enqueue<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(write);
+    this.writes = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
+  private async persistAndPublish(entry: LogEntry<TCommand>) {
+    if (this.walEngine) {
+      // Recovery uses the WAL. Never reuse its index if mirroring subsequently fails.
+      await this.walEngine.appendLogEntry(entry);
+      this.entries.push(entry);
+      await this.persistEntry(entry);
+    } else {
+      await this.persistEntry(entry);
+      this.entries.push(entry);
+    }
+  }
+
+  public appendEntry(
+    term: number,
+    commandType: RaftCommandType,
+    commandPayload: TCommand | ConfigurationChangePayload,
+  ): Promise<number> {
+    return this.enqueue(() =>
+      this.appendLocal(term, commandType, commandPayload),
+    );
+  }
+
+  private async appendLocal(
     term: number,
     commandType: RaftCommandType,
     commandPayload: TCommand | ConfigurationChangePayload,
@@ -59,14 +92,7 @@ export class RaftLog<TCommand = unknown> {
       checksum: calculateChecksum(commandPayload), // Checksum is based on the payload
     };
 
-    this.entries.push(entry);
-
-    // Persist to WAL first if enabled
-    if (this.walEngine) {
-      await this.walEngine.appendLogEntry(entry);
-    }
-
-    await this.persistEntry(entry);
+    await this.persistAndPublish(entry);
 
     this.logger.debug("Log entry appended", {
       index: entry.index,
@@ -77,7 +103,17 @@ export class RaftLog<TCommand = unknown> {
     return entry.index;
   }
 
-  public async appendEntries(
+  public appendEntries(
+    entries: LogEntry<TCommand>[],
+    prevLogIndex: number,
+    prevLogTerm?: number,
+  ): Promise<boolean> {
+    return this.enqueue(() =>
+      this.appendRemote(entries, prevLogIndex, prevLogTerm),
+    );
+  }
+
+  private async appendRemote(
     entries: LogEntry<TCommand>[],
     prevLogIndex: number,
     prevLogTerm?: number,
@@ -114,9 +150,7 @@ export class RaftLog<TCommand = unknown> {
             ),
           );
         }
-        this.entries.push(entry);
-        if (this.walEngine) await this.walEngine.appendLogEntry(entry);
-        await this.persistEntry(entry);
+        await this.persistAndPublish(entry);
       }
 
       this.logger.debug("Multiple log entries appended", {

@@ -1,4 +1,4 @@
-import { it, expect, describe, beforeEach } from "vitest";
+import { vi, it, expect, describe, beforeEach } from "vitest";
 import { RaftLog } from "../../src/core/raft-log";
 import { RaftValidationException } from "../../src/exceptions";
 import type { RaftConfiguration, LogEntry } from "../../src/types";
@@ -44,6 +44,55 @@ describe("raftLog", () => {
     expect(raftLog.retryIndex(7, { ...reply, conflictIndex: 3 })).toBe(3);
     expect(raftLog.retryIndex(7, { ...reply, conflictIndex: 500 })).toBe(6);
     expect(raftLog.retryIndex(7, reply)).toBe(6);
+  });
+
+  it("does not expose failed or pending entries to replication", async () => {
+    let reject!: (reason: Error) => void;
+    const pending = new Promise<never>((_, fail) => {
+      reject = fail;
+    });
+    const set = vi
+      .spyOn(mockRedis, "set")
+      .mockImplementationOnce(() => pending);
+    const first = raftLog.appendEntry(1, RaftCommandType.APPLICATION, "failed");
+    const second = raftLog.appendEntry(
+      1,
+      RaftCommandType.APPLICATION,
+      "second",
+    );
+    await Promise.resolve();
+    expect(raftLog.getLastIndex()).toBe(0);
+    reject(new Error("disk full"));
+    await expect(first).rejects.toThrow("disk full");
+    expect(await second).toBe(1);
+    expect(raftLog.getEntry(1)?.commandPayload).toBe("second");
+    const entry = { ...raftLog.getEntry(1)!, index: 2 };
+    set.mockRejectedValueOnce(new Error("disk full"));
+    await expect(raftLog.appendEntries([entry], 1, 1)).rejects.toThrow(
+      "disk full",
+    );
+    expect(raftLog.getEntry(2)).toBeUndefined();
+    await raftLog.appendEntries([entry], 1, 1);
+    expect(set).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps WAL indexes reserved on mirror failure but retries failed WAL appends", async () => {
+    config.persistence.walEnabled = true;
+    const log = new RaftLog(mockRedis, "wal-node", logger, config);
+    const wal = vi
+      .spyOn(log.walEngine!, "appendLogEntry")
+      .mockResolvedValue(undefined);
+    wal.mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      log.appendEntry(1, RaftCommandType.APPLICATION, 1),
+    ).rejects.toThrow("disk full");
+    expect(log.getLastIndex()).toBe(0);
+    vi.spyOn(mockRedis, "set").mockRejectedValueOnce(new Error("mirror"));
+    await expect(
+      log.appendEntry(1, RaftCommandType.APPLICATION, 2),
+    ).rejects.toThrow("mirror");
+    expect(log.getEntry(1)?.commandPayload).toBe(2);
+    expect(await log.appendEntry(1, RaftCommandType.APPLICATION, 3)).toBe(2);
   });
 
   describe("appendEntry", () => {

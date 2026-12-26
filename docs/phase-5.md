@@ -34,3 +34,9 @@ Choose **Delay RPCs** to add a random 50–250 ms before each send for ten secon
 ### Drop RPCs
 
 For ten seconds, each unblocked outbound request has an independent 30% chance of immediate failure before transport. Inspect failed requests in Activity. The fault operates on whole requests and does not model TCP retransmission timing. The packet loss test checks the probability boundary and replacement by another fault.
+
+### Persistence failure semantics
+
+A failing storage adapter used to expose pending entries to replication before persistence. Local and follower appends now share one queue per log. Entries become visible when the authoritative store succeeds. With WAL enabled a subsequent mirror failure still leaves the index reserved because recovery reads the WAL. A failed request can therefore have an uncertain outcome. Use request deduplication for retries.
+
+Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts`. The delayed write test reproduced two visible entries before the first write finished. After the fix the visible count stays zero. Additional cases exercise follower retries and a failed WAL versus a failed mirror.
