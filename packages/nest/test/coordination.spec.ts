@@ -260,3 +260,31 @@ it("rejects duplicate cron names before activating timers", async () => {
     await cluster.close();
   }
 });
+it("shares fixed window limits across leadership and restores consumed units", async () => {
+  const { cluster, service, services, machines } = await setup();
+  try {
+    const results = await Promise.all([
+      service.consume("api", 3, 30000, 2),
+      service.consume("api", 3, 30000, 2),
+    ]);
+    expect(results.filter((x) => x.allowed)).toHaveLength(1);
+    const copy = new CoordinationStateMachine();
+    const bytes = await machines[0]!.getSnapshotData();
+    await copy.applySnapshot(bytes);
+    expect(await copy.getSnapshotData()).toEqual(bytes);
+    await cluster.nodes[0]!.transferLeadership("test-1");
+    const next = services[1]!;
+    expect((await next.consume("api", 4, 30000)).allowed).toBe(false);
+    expect(await next.consume("api", 3, 30000)).toEqual({
+      allowed: true,
+      remaining: 0,
+    });
+    expect((await next.consume("api", 3, 30000)).allowed).toBe(false);
+    await expect(next.consume("api", 3, 30000, -1)).rejects.toThrow("Invalid");
+    await next.consume("short", 1, 10);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await next.consume("short", 1, 10)).allowed).toBe(true);
+  } finally {
+    await cluster.close();
+  }
+});

@@ -101,3 +101,11 @@ async reconcile() {
 The scheduler uses the cron library and defaults to UTC. The local leader claims the scheduled timestamp through Raft before invocation. Overlapping ticks on the same instance are skipped. The lock protects against overlap between instances while it remains live. An unsuccessful, missed or interrupted slot is not automatically retried. See the scheduling and fencing restrictions above.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "cron"` for real timers on leader and follower, lock composition, duplicate names and shutdown.
+
+## Distributed rate limiting
+
+On the leader use `const { allowed, remaining } = await service.consume("api:tenant42", 100, 60000, 2)`. This charges two of 100 units over a fixed 60000 ms window starting at the first successful charge. Units default to one. All numeric inputs must be positive safe integers. A conflicting policy, an earlier timestamp or a request exceeding the budget is denied without consuming units. Denials report zero available units. Use the same policy for each key across the cluster.
+
+Each attempt is a replicated command. A timeout may already have consumed quota. Leaders supply timestamps, so synchronize clocks. Use bounded key sets because each name retains its last window across restarts. Fixed windows allow bursts across a boundary.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "fixed window"` for racing charges, snapshots, leader transfer and expiry.

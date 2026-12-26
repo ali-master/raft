@@ -12,7 +12,21 @@ interface Pool {
 function positive(value: number) {
   return Number.isSafeInteger(value) && value > 0;
 }
+interface RateWindow {
+  start: number;
+  duration: number;
+  limit: number;
+  used: number;
+}
 type Operation =
+  | {
+      op: "consume";
+      name: string;
+      now: number;
+      duration: number;
+      limit: number;
+      units: number;
+    }
   | { op: "claim"; name: string; slot: number }
   | {
       op: "acquire";
@@ -39,6 +53,7 @@ function internal(command: unknown): command is Command {
 }
 
 export class CoordinationStateMachine implements StateMachine {
+  private windows = new Map<string, RateWindow>();
   private slots = new Map<string, number>();
   private pools = new Map<string, Pool>();
   private sequence = 0;
@@ -62,6 +77,16 @@ export class CoordinationStateMachine implements StateMachine {
     )
       throw new TypeError("Invalid coordination command");
     switch (op.op) {
+      case "consume":
+        if (
+          positive(op.limit) &&
+          positive(op.units) &&
+          positive(op.duration) &&
+          positive(op.now) &&
+          positive(op.now + op.duration)
+        )
+          return;
+        break;
       case "claim":
         if (positive(op.slot)) return;
         break;
@@ -105,6 +130,24 @@ export class CoordinationStateMachine implements StateMachine {
   private execute(operation: Operation): Result {
     const { name } = operation;
     switch (operation.op) {
+      case "consume": {
+        const { limit, duration, units, now } = operation;
+        const prior = this.windows.get(name);
+        const window =
+          prior && now < prior.start + prior.duration
+            ? prior
+            : { start: now, duration, limit, used: 0 };
+        if (
+          now < window.start ||
+          limit !== window.limit ||
+          duration !== window.duration ||
+          units > limit - window.used
+        )
+          return null;
+        window.used += units;
+        this.windows.set(name, window);
+        return limit - window.used;
+      }
       case "claim": {
         const { slot } = operation;
         if ((this.slots.get(name) ?? 0) >= slot) return null;
@@ -170,6 +213,7 @@ export class CoordinationStateMachine implements StateMachine {
       JSON.stringify({
         version: 1,
         sequence: this.sequence,
+        windows: [...this.windows],
         slots: [...this.slots],
         pools: [...this.pools],
         counters: [...this.counters],
@@ -190,6 +234,19 @@ export class CoordinationStateMachine implements StateMachine {
     const sequence = snapshot.sequence === undefined ? 0 : snapshot.sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 0)
       throw new Error("Invalid sequence snapshot");
+    const windows = new Map<string, RateWindow>(snapshot.windows ?? []);
+    for (const [name, w] of windows)
+      if (
+        !name ||
+        typeof name !== "string" ||
+        !positive(w.start) ||
+        !positive(w.duration) ||
+        !positive(w.limit) ||
+        !positive(w.used) ||
+        w.used > w.limit ||
+        !positive(w.start + w.duration)
+      )
+        throw new Error("Invalid rate snapshot");
     const slots = new Map<string, number>(snapshot.slots ?? []);
     for (const [name, value] of slots)
       if (!name || typeof name !== "string" || !positive(value))
@@ -217,6 +274,7 @@ export class CoordinationStateMachine implements StateMachine {
       await this.application.applySnapshot(
         Buffer.from(snapshot.application, "base64"),
       );
+    this.windows = windows;
     this.slots = slots;
     this.pools = pools;
     this.sequence = sequence;
@@ -291,6 +349,17 @@ export class RaftCoordination {
       (await this.machine.submit(this.node, { op: "release", name, token })) !==
       null
     );
+  }
+  async consume(name: string, limit: number, windowMs: number, units = 1) {
+    const remaining = await this.machine.submit(this.node, {
+      op: "consume",
+      name,
+      limit,
+      now: Date.now(),
+      duration: windowMs,
+      units,
+    });
+    return { allowed: remaining !== null, remaining: remaining ?? 0 };
   }
   async runScheduled(
     name: string,
