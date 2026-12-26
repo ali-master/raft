@@ -323,6 +323,30 @@ export class PlaygroundDashboard {
         },
       );
     }
+    if (request.method === "GET" && path === "/api/snapshots") {
+      const results = [];
+      for (const { nodeId, node } of this.manager.getAllNodes()) {
+        try {
+          const snapshot = await node.readSnapshot();
+          if (!snapshot) {
+            results.push({ nodeId, status: "None" });
+            continue;
+          }
+          const { bytes, index, term } = snapshot;
+          verifySnapshot(bytes, index, term);
+          results.push({
+            nodeId,
+            status: "Verified",
+            index,
+            term,
+            size: bytes.length,
+          });
+        } catch {
+          results.push({ nodeId, status: "Unreadable or unverified" });
+        }
+      }
+      return json(200, results);
+    }
     if (request.method === "GET" && path === "/api/state")
       return json(200, this.snapshot());
     if (request.method === "GET" && path === "/api/export")

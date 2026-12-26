@@ -1,5 +1,6 @@
 import {
   voteResponses,
+  snapshotRows,
   safetyIssues,
   quorumFor,
   logDiff,
@@ -219,7 +220,7 @@ export function Analysis({
                       return (
                         <td
                           key={s.time}
-                          className={`rounded p-2 ${  lagBand(lag)}`}
+                          className={`rounded p-2 ${lagBand(lag)}`}
                         >
                           {lag ?? "—"}
                         </td>
@@ -232,6 +233,67 @@ export function Analysis({
           </div>
         </div>
       </details>
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">
+          Snapshot explorer
+        </summary>
+        <div className="mt-4 space-y-3">
+          {state.controls && <SnapshotCheck />}
+          <p className="text-muted-foreground">
+            Retained creation events · application bytes
+          </p>
+          {snapshotRows(events).map((row) => (
+            <p key={row.id} className="mono">
+              {row.nodeId} · T{row.term} · #{row.index} · {row.size} B{" "}
+              {row.delta !== undefined && `(Δ ${row.delta} B)`}
+            </p>
+          ))}
+        </div>
+      </details>
     </section>
+  );
+}
+
+function SnapshotCheck() {
+  const [results, setResults] = useState<
+    {
+      nodeId: string;
+      status: string;
+      index?: number;
+      term?: number;
+      size?: number;
+    }[]
+  >([]);
+  const [status, setStatus] = useState("");
+  async function check() {
+    setStatus("Checking");
+    setResults([]);
+    try {
+      const response = await fetch("/api/snapshots");
+      if (!response.ok) throw new Error();
+      setResults(await response.json());
+      setStatus(`Checked at ${  new Date().toLocaleTimeString()}`);
+    } catch {
+      setStatus("Inspection failed");
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <Button
+        size="sm"
+        onClick={() => void check()}
+        disabled={status === "Checking"}
+      >
+        Verify latest files
+      </Button>
+      <p role="status">{status}</p>
+      {results.map((r) => (
+        <p key={r.nodeId} className="mono">
+          {r.nodeId} · {r.status}{" "}
+          {r.index !== undefined &&
+            `· T${r.term} · #${r.index} · ${r.size} encoded bytes`}
+        </p>
+      ))}
+    </div>
   );
 }

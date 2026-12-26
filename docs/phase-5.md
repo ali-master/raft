@@ -80,3 +80,7 @@ Expand **Voting quorum** to see voter weight and bidirectional reachability from
 ## Replication heatmap
 
 Expand **Replication heatmap** to compare the last 20 samples in the selected frame. Each cell reports the highest running commit index minus that node's applied index, floored at zero. The bands are caught up, 1–9 and 10+ entries behind. A dash indicates missing data. The heatmap test checks measured lag and all display boundaries.
+
+## Snapshot explorer
+
+Compare creation events by node, term, included index, application byte count and change from the previous retained snapshot on that node. In live control sessions choose **Verify latest files** to read `GET /api/snapshots`. The response contains current encoded lengths including headers and verification results. No snapshot contents or paths are returned. A missing, legacy, concurrently replaced or damaged file may be unverified. Checks are point-in-time and read files into memory. The snapshot explorer tests verify per-node deltas and the HTTP metadata allowlist with real snapshots.

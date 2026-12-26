@@ -1,4 +1,4 @@
-import { voteResponses, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, electionSteps, describeEvent       } from "./model";
+import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, electionSteps, describeEvent        } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -493,4 +493,10 @@ test("heatmap distinguishes absent data and real lag bands",()=>{
   const metrics=new DashboardMetrics();
   metrics.sample([node("a"),{...node("b"),lastApplied:0}],Date.now()+2000);
   expect(metrics.history.at(-1)?.nodes.b.lag).toBe(2);
+});
+
+test("snapshot explorer compares consecutive snapshots per node",()=>{
+ const j=new EventJournal();
+ for (const [nodeId,size] of [["a",100],["b",40],["a",90]] as const) j.publish("snapshot_created",nodeId,{size,lastIncludedTerm:1,lastIncludedIndex:size});
+ expect(snapshotRows(j.history).map(r=>r.delta)).toEqual([-10,undefined,undefined]);
 });

@@ -251,3 +251,24 @@ export function lagBand(lag?: number) {
   if (lag < 10) return "bg-amber-500/20 text-amber-300";
   return "bg-red-500/25 text-red-300";
 }
+
+export function snapshotRows(events: ObservatoryEvent[]) {
+  const sizes = new Map<string, number>();
+  return events
+    .filter((e) => e.type === "snapshot_created")
+    .sort((a, b) => a.id - b.id)
+    .map(({ nodeId, id, data }) => {
+      const size = Number(data.size);
+      const previous = sizes.get(nodeId);
+      sizes.set(nodeId, size);
+      return {
+        nodeId,
+        id,
+        index: Number(data.lastIncludedIndex),
+        term: Number(data.lastIncludedTerm),
+        size,
+        delta: previous === undefined ? undefined : size - previous,
+      };
+    })
+    .reverse();
+}

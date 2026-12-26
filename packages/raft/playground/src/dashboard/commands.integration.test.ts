@@ -347,3 +347,13 @@ test("rolling restart replaces every node and permits subsequent proposals", asy
   for(const info of nodes) expect(manager.getNode(info.nodeId)!.node).not.toBe(info.node);
   expect((await post({action:"write"})).status).toBe(200);
 },45000);
+
+test("snapshot explorer exposes verified metadata without returning state",async()=>{
+  const leader=manager.getLeader()!;
+  await leader.node.createSnapshot();
+  const response=await fetch(`${dashboard.url}/api/snapshots`);
+  const rows=await response.json() as {nodeId:string;status:string}[];
+  const result=rows.find(row=>row.nodeId===leader.nodeId)!;
+  expect(result.status).toBe("Verified");
+  expect(Object.keys(result).sort()).toEqual(["index","nodeId","size","status","term"]);
+});
