@@ -302,3 +302,54 @@ export function incidentTimeline(events: ObservatoryEvent[]) {
   }
   return rows.slice(-100);
 }
+
+export function compareBenchmarks(a: string, b: string) {
+  function parse(text: string) {
+    const data = JSON.parse(text);
+    if (
+      !data ||
+      typeof data.label !== "string" ||
+      !data.label ||
+      typeof data.workload !== "string" ||
+      !data.workload ||
+      !data.metrics ||
+      typeof data.metrics !== "object" ||
+      Array.isArray(data.metrics) ||
+      Object.keys(data.metrics).length > 100 ||
+      !Object.keys(data.metrics).length ||
+      !Object.values(data.metrics).every(
+        (value) =>
+          typeof value === "number" && Number.isFinite(value) && value >= 0,
+      )
+    )
+      throw new Error("Invalid benchmark report");
+    return data as {
+      label: string;
+      workload: string;
+      metrics: Record<string, number>;
+    };
+  }
+  const left = parse(a);
+    const right = parse(b);
+  const keys = Object.keys(left.metrics);
+  if (
+    left.workload !== right.workload ||
+    keys.length !== Object.keys(right.metrics).length ||
+    keys.some((k) => !Object.hasOwn(right.metrics, k))
+  )
+    throw new Error("Choose matching workloads and metrics");
+  return {
+    left: left.label,
+    right: right.label,
+    rows: keys.map((key) => {
+      const before = left.metrics[key];
+        const after = right.metrics[key];
+      return {
+        key,
+        before,
+        after,
+        change: before === 0 ? null : ((after - before) * 100) / before,
+      };
+    }),
+  };
+}

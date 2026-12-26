@@ -139,3 +139,15 @@ Expand **Incident timeline** to correlate operator actions, failed RPCs, node ch
 Start two live dashboards on separate ports, with isolated Redis instances or namespaces. For example, set `RAFT_DASHBOARD_PORT=3211` on the second process. Start the primary with `RAFT_DASHBOARD_PORT=3210 RAFT_DASHBOARD_PEERS=3211,3212` for two peers. Open **Clusters** and choose **Refresh clusters**. Compare leader IDs, running counts and maximum commit indexes. Open a cluster link to control it directly.
 
 Only list trusted local dashboard ports. The primary queries the local summary endpoint of each configured peer with a 1.5 second timeout. It accepts up to twelve ports, rejects redirects and provides no proxy for remote commands or arbitrary URLs. A missing peer appears as unavailable. The cluster panel test starts two real dashboard servers and one invalid responder and checks validation and isolation.
+
+## Benchmark comparison
+
+Run the following on an isolated Redis playground for each version or configuration. Use a new absolute output path and label per run.
+
+```sh
+RAFT_BENCH_OUTPUT=/tmp/baseline.json RAFT_BENCH_LABEL=baseline bun run --cwd packages/raft/playground performance
+```
+
+The showcase writes a new file after measuring sequential throughput and latency, before concurrent and resource tests. Existing files are protected. The report uses `{ "workload": "counter-3-v1", "label": "baseline", "metrics": { "ops/s at 100": 45 } }` with one rate and failure count per batch, successful latency percentiles in milliseconds and failed sample count. Rates exclude failed writes. Keep hardware, storage, topology and workload fixed across runs.
+
+Open **Benchmark comparison**, select baseline and candidate JSON files and compare locally. Reports must have matching workload names and metric keys, at most 100 nonnegative finite measurements and at most 64 KiB each. Change is relative to the baseline. A zero baseline yields a dash. Higher throughput and lower latencies or failure counts are favorable. Unit tests cover rejected reports, zero baselines, percentage calculation and failed operations. No performance claim follows from these tests.

@@ -1,7 +1,19 @@
+import { writeFile } from "node:fs/promises";
 import chalk from "chalk";
 import { ClusterManager } from "../utils/cluster-manager";
 import { PlaygroundLogger } from "../utils/logger";
 import { CounterStateMachine } from "../state-machines/counter-state-machine";
+
+export function throughput(
+  attempted: number,
+  succeeded: number,
+  durationMs: number,
+) {
+  return {
+    opsPerSec: Math.round((succeeded * 1000) / Math.max(1, durationMs)),
+    failures: attempted - succeeded,
+  };
+}
 
 export class PerformanceTestsShowcase {
   private logger = new PlaygroundLogger();
@@ -15,10 +27,19 @@ export class PerformanceTestsShowcase {
       await this.setupPerformanceCluster();
 
       // Benchmark 1: Throughput testing
-      await this.benchmarkThroughput();
+      const throughput = await this.benchmarkThroughput();
 
       // Benchmark 2: Latency testing
-      await this.benchmarkLatency();
+      const latency = await this.benchmarkLatency();
+      const file = process.env.RAFT_BENCH_OUTPUT;
+      if (file) {
+        const report = {
+          workload: "counter-3-v1",
+          label: process.env.RAFT_BENCH_LABEL || new Date().toISOString(),
+          metrics: { ...throughput, ...latency },
+        };
+        await writeFile(file, JSON.stringify(report, null, 2), { flag: "wx" });
+      }
 
       // Benchmark 3: Concurrent clients
       await this.benchmarkConcurrentClients();
@@ -59,10 +80,11 @@ export class PerformanceTestsShowcase {
     this.logger.success("Performance cluster ready");
   }
 
-  private async benchmarkThroughput(): Promise<void> {
+  private async benchmarkThroughput() {
     this.logger.step(2, "Throughput Benchmark");
     this.logger.info("Testing maximum operations per second...");
 
+    const metrics: Record<string, number> = {};
     const operationCounts = [100, 500, 1000, 2000];
     const results: Array<{
       count: number;
@@ -80,11 +102,13 @@ export class PerformanceTestsShowcase {
 
       const startTime = Date.now();
 
+      let succeeded = 0;
       // Submit all operations
       for (let i = 0; i < commands.length; i++) {
         try {
           await this.clusterManager.appendToLeader(commands[i]);
 
+          succeeded++;
           // Show progress for large batches
           if (opCount >= 500 && (i + 1) % 100 === 0) {
             this.logger.progress(i + 1, opCount, "Operations submitted");
@@ -96,7 +120,9 @@ export class PerformanceTestsShowcase {
 
       const endTime = Date.now();
       const duration = endTime - startTime;
-      const opsPerSec = Math.round((opCount / duration) * 1000);
+      const { opsPerSec, failures } = throughput(opCount, succeeded, duration);
+      metrics[`ops/s at ${opCount}`] = opsPerSec;
+      metrics[`failures at ${opCount}`] = failures;
 
       results.push({ count: opCount, duration, opsPerSec });
 
@@ -123,9 +149,10 @@ export class PerformanceTestsShowcase {
 
     const maxThroughput = Math.max(...results.map((r) => r.opsPerSec));
     this.logger.success(`Peak throughput: ${maxThroughput} ops/sec`);
+    return metrics;
   }
 
-  private async benchmarkLatency(): Promise<void> {
+  private async benchmarkLatency() {
     this.logger.step(3, "Latency Benchmark");
     this.logger.info("Measuring individual operation latency...");
 
@@ -162,6 +189,7 @@ export class PerformanceTestsShowcase {
     }
 
     // Calculate statistics
+    if (!latencies.length) throw new Error("No successful latency samples");
     latencies.sort((a, b) => a - b);
     const min = latencies[0] || 0;
     const max = latencies[latencies.length - 1] || 0;
@@ -171,13 +199,19 @@ export class PerformanceTestsShowcase {
     const p99 = latencies[Math.floor(latencies.length * 0.99)] || 0;
 
     console.log(chalk.cyan("\n📊 Latency Benchmark Results:"));
-    this.logger.metric("Samples", sampleSize.toString());
+    this.logger.metric("Samples", latencies.length.toString());
     this.logger.metric("Min latency", min.toFixed(2), "ms");
     this.logger.metric("Max latency", max.toFixed(2), "ms");
     this.logger.metric("Avg latency", avg.toFixed(2), "ms");
     this.logger.metric("P50 latency", p50.toFixed(2), "ms");
     this.logger.metric("P95 latency", p95.toFixed(2), "ms");
     this.logger.metric("P99 latency", p99.toFixed(2), "ms");
+    return {
+      "p50 ms": p50,
+      "p95 ms": p95,
+      "p99 ms": p99,
+      "latency failures": sampleSize - latencies.length,
+    };
   }
 
   private async benchmarkConcurrentClients(): Promise<void> {
@@ -236,10 +270,6 @@ export class PerformanceTestsShowcase {
 
       const totalDuration = endTime - startTime;
       const totalOperations = clientCount * operationsPerClient;
-      const totalThroughput = Math.round(
-        (totalOperations / totalDuration) * 1000,
-      );
-
       // Calculate aggregate statistics
       const successfulClients = clientResults
         .filter((result) => result.status === "fulfilled")
@@ -248,6 +278,13 @@ export class PerformanceTestsShowcase {
       const allLatencies = successfulClients.flatMap(
         (client) => client.latencies,
       );
+      const { opsPerSec: totalThroughput, failures } = throughput(
+        totalOperations,
+        allLatencies.length,
+        totalDuration,
+      );
+      this.logger.metric("Failed operations", failures.toString());
+      if (!allLatencies.length) throw new Error("All concurrent writes failed");
       const avgLatency =
         allLatencies.reduce((sum, lat) => sum + lat, 0) / allLatencies.length;
 

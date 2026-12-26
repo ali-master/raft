@@ -1,5 +1,6 @@
-import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, incidentTimeline, electionSteps, describeEvent         } from "./model";
+import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, incidentTimeline, electionSteps, describeEvent, compareBenchmarks          } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
+import { throughput } from "../showcases/performance-tests";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -531,4 +532,17 @@ test("cluster panel queries only configured loopback dashboards and isolates bad
    else process.env.RAFT_DASHBOARD_PEERS=original;
    await Promise.all([a.close(),b.close(),invalid.stop(true)]);
  }
+});
+
+test("compares compatible benchmarks locally and rejects misleading inputs",()=>{
+ const file=(value:unknown,workload="w")=>JSON.stringify({workload,label:"v",metrics:{ops:value,failures:0}});
+ const diff=compareBenchmarks(file(10),file(12));
+ expect(diff.rows.map(row=>row.change)).toEqual([20,null]);
+ expect(()=>compareBenchmarks(file(10),file(12,"other"))).toThrow("matching");
+ expect(()=>compareBenchmarks(file("10"),file(12))).toThrow("Invalid");
+});
+
+test("throughput excludes unsuccessful writes",()=>{
+  expect(throughput(10,6,500)).toEqual({opsPerSec:12,failures:4});
+  expect(throughput(10,0,0)).toEqual({opsPerSec:0,failures:10});
 });

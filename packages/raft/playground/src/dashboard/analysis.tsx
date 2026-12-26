@@ -7,7 +7,7 @@ import {
   lagBand,
   incidentTimeline,
   electionSteps,
-  describeEvent,
+  describeEvent, compareBenchmarks 
 } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
@@ -274,6 +274,14 @@ export function Analysis({
           <ClusterList />
         </details>
       )}
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">
+          Benchmark comparison
+        </summary>
+        <div className="pt-4">
+          <BenchmarkComparison />
+        </div>
+      </details>
     </section>
   );
 }
@@ -421,5 +429,78 @@ function ClusterList() {
         </p>
       ))}
     </div>
+  );
+}
+
+function BenchmarkComparison() {
+  const [report, setReport] = useState<ReturnType<typeof compareBenchmarks>>();
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        setError("");
+        setReport(undefined);
+        try {
+          const files = ["baseline", "candidate"].map(
+            (k) => data.get(k) as File,
+          );
+          if (files.some((file) => file.size > 65536))
+            throw new Error("Maximum report size is 64 KiB");
+          setReport(
+            compareBenchmarks(await files[0].text(), await files[1].text()),
+          );
+        } catch (err) {
+          setError(
+            err instanceof SyntaxError ? "Expected JSON reports" : String(err),
+          );
+        }
+      }}
+    >
+      <div className="flex flex-wrap gap-3 items-center">
+        {["baseline", "candidate"].map((k) => (
+          <label key={k} className="capitalize">
+            {k}
+            <input
+              required
+              type="file"
+              name={k}
+              accept=".json"
+              className="block mt-2 max-w-full"
+            />
+          </label>
+        ))}
+        <Button size="sm" type="submit">
+          Compare
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {report && (
+        <div className="overflow-auto">
+          <table className="w-full mono text-left">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>{report.left}</th>
+                <th>{report.right}</th>
+                <th>Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.rows.map((r) => (
+                <tr key={r.key}>
+                  <th className="py-2">{r.key}</th>
+                  <td>{r.before.toFixed(2)}</td>
+                  <td>{r.after.toFixed(2)}</td>
+                  <td>{r.change === null ? "—" : `${r.change.toFixed(1)  }%`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </form>
   );
 }
