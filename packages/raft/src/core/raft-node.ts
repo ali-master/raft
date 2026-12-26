@@ -2061,7 +2061,50 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
   }
 
+  public async promoteLearner(id: string): Promise<void> {
+    if (this.state !== RaftState.LEADER || !this.getLearners().includes(id))
+      throw new RaftValidationException(
+        "Promotion requires a leader and a registered learner",
+      );
+    const term = this.currentTerm;
+    const index = this.log.getLastIndex();
+    const configuration = this.activeConfiguration;
+    if (
+      !this.peerDiscovery.getPeerInfo(id) ||
+      (this.matchIndex.get(id) ?? 0) < index
+    )
+      throw new RaftValidationException("Learner has not caught up");
+    const reply = await this.network.sendAppendEntries(id, {
+      term,
+      leaderId: this.config.nodeId,
+      prevLogIndex: index,
+      prevLogTerm: this.log.getLastTerm(),
+      entries: [],
+      leaderCommit: this.commitIndex,
+    });
+    if (reply.term > this.currentTerm) await this.becomeFollower(reply.term);
+    if (
+      !reply.success ||
+      reply.term !== term ||
+      reply.lastLogIndex !== index ||
+      this.currentTerm !== term ||
+      this.activeConfiguration !== configuration ||
+      this.log.getLastIndex() !== index
+    )
+      throw new RaftReplicationException(
+        "Learner promotion requires a fresh log match",
+      );
+    await this.changeVoters([...this.getPeers(), id], id);
+  }
+
   public async changeClusterConfiguration(newPeerIds: string[]): Promise<void> {
+    await this.changeVoters(newPeerIds);
+  }
+
+  private async changeVoters(
+    newPeerIds: string[],
+    promoted?: string,
+  ): Promise<void> {
     if (this.state !== RaftState.LEADER) {
       throw new RaftValidationException(
         "Cluster configuration changes can only be initiated by the leader.",
@@ -2095,7 +2138,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (!validMembership({ newPeers: cNew })) {
       throw new RaftValidationException("Invalid peer list");
     }
-    const learners = this.getLearners();
+    const learners = this.getLearners().filter((id) => id !== promoted);
     if (learners.some((id) => cNew.includes(id)))
       throw new RaftValidationException(
         "Cannot add a learner directly as a voter",

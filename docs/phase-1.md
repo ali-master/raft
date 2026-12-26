@@ -27,3 +27,9 @@ Use `await leader.addLearner("node-4")` with a unique ID. Start that process wit
 Inspect `getLearners()` and `getReplicationLag()`. Only `getPeers()` returns voting members. Learners cannot campaign, vote or count towards either majority. Call `await leader.removeLearner(id)` to stop replication, then shut down the removed process. Upgrade all voters before introducing the optional learners field.
 
 Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t learners`. The test adds an offline learner, commits another write and brings the learner online through a snapshot and log suffix. It verifies voting and campaign exclusions and removes the learner.
+
+## Learner promotion
+
+Wait for the leader to report zero replication lag for the learner. Call `await leader.promoteLearner(id)`. The leader confirms the current log tail with an empty AppendEntries. A missing response, changed term, changed configuration or concurrent write can require a retry. The registered learner then joins the new voter set via joint consensus. Other learners remain non-voting. The ordinary membership API rejects a direct attempt to bypass the catch-up check.
+
+Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t learner`. The promotion test rejects premature admission without appending, verifies the joint membership entry and confirms subsequent replication to the promoted node. A two-voter cluster needs both voters to commit.

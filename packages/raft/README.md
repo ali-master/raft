@@ -200,6 +200,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 | `readIndex()` | `Promise<number>` | Confirms current leadership through fresh quorum responses and waits for local application. |
 | `forceElection()`                       | `Promise<void>`    | Requests an election; does not guarantee leadership.                                                                         |
 | `addLearner(id)` / `removeLearner(id)` | `Promise<void>` | Replicate a non-voting membership change through the current voters. |
+| `promoteLearner(id)` | `Promise<void>` | Confirm a fresh tail match and admit a learner as a voter via joint consensus. |
 | `getLearners()` | `string[]` | Non-voting replication targets. |
 | `changeClusterConfiguration(memberIds)` | `Promise<void>`    | Leader proposes joint and final configurations; current leader is automatically included. Serialize calls.                   |
 | `transferLeadership(targetPeerId)`      | `Promise<void>`    | Running leader catches up another voting member and waits for confirmed handover.                                            |

@@ -189,7 +189,7 @@ describe("playground regression paths", () => {
   it("replicates snapshots to learners without granting voting rights", async () => {
     const { members, configs } = await cluster(1);
     const leader = members[0]!;
-    const id = `${leader.getNodeId()  }-learner`;
+    const id = `${leader.getNodeId()}-learner`;
     await leader.appendLog(7);
     await leader.addLearner(id);
     await leader.createSnapshot();
@@ -204,7 +204,7 @@ describe("playground regression paths", () => {
         nodeId: id,
         persistence: {
           ...base.persistence,
-          dataDir: `${base.persistence.dataDir  }-learner`,
+          dataDir: `${base.persistence.dataDir}-learner`,
         },
       },
       counter,
@@ -229,6 +229,49 @@ describe("playground regression paths", () => {
     ).toBe(false);
     await leader.removeLearner(id);
     expect(leader.getLearners()).toEqual([]);
+  }, 20000);
+
+  it("promotes a caught-up learner through joint consensus", async () => {
+    const { members, configs } = await cluster(1);
+    const leader = members[0]!;
+    const base = configs[0]!;
+    const id = `${base.nodeId}-new`;
+    await leader.appendLog(3);
+    await leader.addLearner(id);
+    const before = leader.getLog().getLastIndex();
+    await expect(leader.promoteLearner(id)).rejects.toThrow("caught up");
+    await expect(leader.changeClusterConfiguration([id])).rejects.toThrow(
+      "directly",
+    );
+    expect(leader.getLog().getLastIndex()).toBe(before);
+    const counter = new Counter();
+    const learner = new RaftNode(
+      {
+        ...base,
+        nodeId: id,
+        persistence: {
+          ...base.persistence,
+          dataDir: `${base.persistence.dataDir}-new`,
+        },
+      },
+      counter,
+    );
+    nodes.push(learner);
+    await learner.start();
+    await until(
+      () => leader.getReplicationLag()[id] === 0 && counter.value === 3,
+    );
+    await leader.promoteLearner(id);
+    expect(leader.getLog().getEntry(before + 1)?.commandPayload).toEqual({
+      oldPeers: [base.nodeId],
+      newPeers: [base.nodeId, id],
+    });
+    expect(leader.getLearners()).toEqual([]);
+    expect(leader.getPeers()).toContain(id);
+    await leader.appendLog(4);
+    await until(() => counter.value === 7);
+    expect(learner.getPeers()).toEqual(leader.getPeers());
+    await expect(leader.promoteLearner(id)).rejects.toThrow("registered");
   }, 20000);
 
   it("steps down with checkQuorum when a majority stops responding", async () => {
