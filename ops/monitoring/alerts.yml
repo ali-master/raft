@@ -1,0 +1,32 @@
+groups:
+  - name: raft
+    interval: 15s
+    rules:
+      - alert: RaftLeaderCount
+        expr: sum by (cluster_id) (raft_state == bool 2) != 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Expected one visible leader in {{ $labels.cluster_id }}'
+      - alert: RaftCommitGap
+        expr: max by (cluster_id) (raft_commit_index) - min by (cluster_id) (raft_commit_index) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Commit gap exceeds 100 entries in {{ $labels.cluster_id }}'
+      - alert: RaftElectionChurn
+        expr: max by (cluster_id) (changes(raft_current_term[5m])) >= 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Frequent election term changes in {{ $labels.cluster_id }}'
+      - alert: RaftTargetDown
+        expr: up{job="raft"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Cannot scrape {{ $labels.instance }}'

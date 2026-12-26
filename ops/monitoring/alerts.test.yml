@@ -1,0 +1,48 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'raft_state{cluster_id="a",node_id="1",state="candidate"}'
+        values: '1x24'
+      - series: 'raft_state{cluster_id="b",node_id="1",state="leader"}'
+        values: '2x24'
+      - series: 'raft_state{cluster_id="b",node_id="2",state="leader"}'
+        values: '2x24'
+      - series: 'raft_state{cluster_id="healthy",node_id="1",state="leader"}'
+        values: '2x24'
+      - series: 'raft_commit_index{cluster_id="a",node_id="1"}'
+        values: '101x24'
+      - series: 'raft_commit_index{cluster_id="a",node_id="2"}'
+        values: '0x24'
+      - series: 'raft_current_term{cluster_id="a",node_id="1"}'
+        values: '1 2 3 4x21'
+      - series: 'up{job="raft",instance="a1"}'
+        values: '0x24'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: RaftLeaderCount
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: RaftLeaderCount
+        exp_alerts:
+          - exp_labels: {cluster_id: a, severity: critical}
+            exp_annotations: {summary: 'Expected one visible leader in a'}
+          - exp_labels: {cluster_id: b, severity: critical}
+            exp_annotations: {summary: 'Expected one visible leader in b'}
+      - eval_time: 1m
+        alertname: RaftTargetDown
+        exp_alerts:
+          - exp_labels: {job: raft, instance: a1, severity: critical}
+            exp_annotations: {summary: 'Cannot scrape a1'}
+      - eval_time: 2m
+        alertname: RaftElectionChurn
+        exp_alerts:
+          - exp_labels: {cluster_id: a, severity: warning}
+            exp_annotations: {summary: 'Frequent election term changes in a'}
+      - eval_time: 5m
+        alertname: RaftCommitGap
+        exp_alerts:
+          - exp_labels: {cluster_id: a, severity: warning}
+            exp_annotations: {summary: 'Commit gap exceeds 100 entries in a'}

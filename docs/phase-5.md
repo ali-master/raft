@@ -118,3 +118,14 @@ Enable `metrics.enablePrometheus` and serve `await node.getPrometheusMetrics()` 
 Import [grafana.json](../ops/monitoring/grafana.json) into Grafana. Select a Prometheus source and cluster. Use unique cluster IDs per source, one scrape target per node and a scrape interval of 15 seconds or less. The dashboard shows roles, terms, commit indexes, log lengths, election rate, Redis RPC latency, CPU and memory. The histogram panel requires Redis RPC observations. Empty series indicate missing samples. Graphs of older roles naturally retain the historical samples.
 
 Run `RAFT_TEST_GRAFANA=1 bun test ops/monitoring/grafana.test.ts` with Docker. The test compares query names with the library registry and imports and reads back eight panels from Grafana 12.3.0. All eight queries also passed a Prometheus 3.8 syntax check with a sample cluster. No live production datasource was used.
+
+## Alert rules
+
+Add [alerts.yml](../ops/monitoring/alerts.yml) under Prometheus `rule_files`. Use the scrape job name `raft` or change the up selector. Configure Alertmanager routing separately. Tune thresholds to traffic and recovery time.
+
+- **RaftLeaderCount** reports zero or multiple observed leaders for a minute. Check reachability, terms and scrape freshness before intervening.
+- **RaftTargetDown** reports a failing configured target after one minute. Check service discovery and networking. Removed targets and entirely absent clusters need separate inventory monitoring.
+- **RaftElectionChurn** flags three observed term changes within five minutes sustained for one minute. Inspect latency, disk and election replay.
+- **RaftCommitGap** reports a spread above 100 entries for five minutes. Check follower progress and snapshot transfer.
+
+Use unique cluster IDs, scrape each node once and eliminate duplicate remote-write series. Run `cd ops/monitoring && promtool test rules alerts.test.yml` to check negative, pending, firing and cluster separation cases with synthetic time series.
