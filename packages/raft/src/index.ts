@@ -20,7 +20,7 @@ export {
   type ClientRequest,
   DeduplicatingStateMachine,
 } from "./core/deduplicating-state-machine";
-export { RaftNode } from "./core/raft-node";
+export { RaftNode, type ReadConsistency } from "./core/raft-node";
 
 // Exceptions
 export {

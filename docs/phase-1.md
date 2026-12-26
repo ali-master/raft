@@ -67,3 +67,17 @@ Run `bun run --cwd packages/raft test run test/integration/playground-regression
 Configure `electionPriority` from zero to one per node. Zero keeps uniform random election delays. A higher value raises the random sample to the power of one plus the priority before mapping it into the configured millisecond range. At priority one, the median draw is a quarter of the range above the minimum. The existing pre-vote, log freshness and voting rules remain in effect. An explicit transfer still uses TimeoutNow. Priority is a preference and cannot ensure which node wins.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t priority` to check uniform and prioritized samples, endpoints and invalid values.
+
+## Read consistency
+
+Pass a synchronous function that captures a point-in-time application value. Keep asynchronous work outside the callback.
+
+```ts
+await node.read(() => counter.value)
+await node.read(() => counter.value, { mode: "local" })
+await node.read(() => counter.value, { mode: "bounded-stale", maxAgeMs: 200 })
+```
+
+The default linearizable policy runs ReadIndex for each call. Local reads work on any running replica and may be stale. Bounded-stale reads are leader-only. They can reuse a successful confirmation from the same term and configuration while the elapsed monotonic time since the probe began is below the requested bound. Zero requires a fresh barrier. Only use this optimization where the monotonic timer advances reliably. It permits stale values during the window, including after an undetected partition.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "read consistency"`. It verifies role restrictions, callback results, barrier counts, expiry, invalid bounds and step-down.

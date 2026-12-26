@@ -241,6 +241,34 @@ describe("Raft specification and durable state", () => {
       ).toThrow("priority");
   });
 
+  it("uses explicit read consistency and expires cached quorum confirmation", async () => {
+    const { node, state } = await createNode();
+    const view = () => state.values.slice();
+    await expect(node.read(view)).rejects.toThrow("leader");
+    expect(await node.read(view, { mode: "local" })).toEqual([]);
+    await node.forceElection();
+    await node.appendLog(9);
+    const barrier = vi.spyOn(node, "readIndex");
+    const bounded = { mode: "bounded-stale", maxAgeMs: 1000 } as const;
+    expect(await node.read(view)).toEqual([9]);
+    expect(await node.read(view, bounded)).toEqual([9]);
+    expect(barrier).toHaveBeenCalledTimes(1);
+    expect(await node.read(view, { ...bounded, maxAgeMs: 0 })).toEqual([9]);
+    expect(barrier).toHaveBeenCalledTimes(2);
+    await expect(node.read(view, { ...bounded, maxAgeMs: -1 })).rejects.toThrow(
+      "age",
+    );
+    await node.handleVoteRequest({
+      term: node.getCurrentTerm() + 1,
+      candidateId: "other",
+      lastLogIndex: 0,
+      lastLogTerm: 0,
+    });
+    await expect(node.read(view, bounded)).rejects.toThrow("leader");
+    await node.stop();
+    await expect(node.read(view, { mode: "local" })).rejects.toThrow("stopped");
+  });
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();

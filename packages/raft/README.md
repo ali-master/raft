@@ -197,6 +197,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 | `start()` / `stop()`                    | `Promise<void>`    | Starts/stops this node's transport, timers and persistence lifecycle.                                                        |
 | `isRunning()`                           | `boolean`          | Whether the node is running. A stopped node can still report its last Raft role.                                             |
 | `appendLog(command)`                    | `Promise<boolean>` | Running leader only; resolves `true` after waiting for commitment. Rejects during leadership transfer or failed replication. |
+| `read(view, policy?)` | `Promise<T>` | Read a synchronous local view after a linearizable (default), bounded-stale or local check. |
 | `readIndex()` | `Promise<number>` | Confirms current leadership through fresh quorum responses and waits for local application. |
 | `forceElection()`                       | `Promise<void>`    | Requests an election; does not guarantee leadership.                                                                         |
 | `addLearner(id)` / `removeLearner(id)` | `Promise<void>` | Replicate a non-voting membership change through the current voters. |

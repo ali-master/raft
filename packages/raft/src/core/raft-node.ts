@@ -36,6 +36,10 @@ import { RaftLog } from "./raft-log";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+export type ReadConsistency =
+  | { mode: "local" | "linearizable" }
+  | { mode: "bounded-stale"; maxAgeMs: number };
+
 function encodeSnapshot(
   data: Buffer,
   configuration: ConfigurationChangePayload,
@@ -184,6 +188,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private changingMembership = false;
   private readonly contacts = new Map<string, number>();
   private leadershipStarted = 0;
+  private confirmedRead:
+    | {
+        started: number;
+        configuration: ConfigurationChangePayload;
+        term: number;
+      }
+    | undefined;
   private leaderBarrier: number | undefined;
   private incomingSnapshot: { identity: string; offset: number } | undefined;
   private snapshotTask: Promise<void> | undefined;
@@ -572,7 +583,34 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       : null;
   }
 
+  public async read<T>(
+    view: () => T,
+    policy: ReadConsistency = { mode: "linearizable" },
+  ): Promise<T> {
+    if (!this.isRunning())
+      throw new RaftValidationException("Cannot read from a stopped node");
+    if (policy.mode === "local") return view();
+    if (policy.mode === "bounded-stale") {
+      if (!Number.isSafeInteger(policy.maxAgeMs) || policy.maxAgeMs < 0)
+        throw new RaftValidationException("Invalid maximum read age");
+      const confirmed = this.confirmedRead;
+      if (
+        confirmed &&
+        this.state === RaftState.LEADER &&
+        this.currentTerm === confirmed.term &&
+        this.activeConfiguration === confirmed.configuration &&
+        performance.now() - confirmed.started < policy.maxAgeMs
+      )
+        return view();
+    } else if (policy.mode !== "linearizable") {
+      throw new RaftValidationException("Invalid read consistency");
+    }
+    await this.readIndex();
+    return view();
+  }
+
   public async readIndex(): Promise<number> {
+    const started = performance.now();
     const term = this.currentTerm;
     const index = this.commitIndex;
     const configuration = this.activeConfiguration;
@@ -631,6 +669,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       throw new RaftReplicationException(
         "ReadIndex could not confirm an applied quorum",
       );
+    this.confirmedRead = { started, configuration, term };
     return index;
   }
 
@@ -1137,6 +1176,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     this.leaderBarrier = undefined;
     const electionTerm = this.currentTerm;
+    this.confirmedRead = undefined;
     this.contacts.clear();
     this.leadershipStarted = performance.now();
     this.state = RaftState.LEADER;
