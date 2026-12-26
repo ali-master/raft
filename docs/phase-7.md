@@ -76,3 +76,9 @@ The SDK client test checks tool discovery, reports and denied and approved mutat
 ## @usex/raft-react
 
 Import `useRaftStatus` and call `const { connected, frame } = useRaftStatus("/api/events")` at the top level of a React component. Serve it from the Observatory origin or configure a trusted same-origin SSE proxy. Render an unavailable state until connected. The hook clears stale data on malformed messages and disconnect, uses native EventSource reconnection and closes the stream on a URL change or unmount. It issues no requests during server rendering. The check mounts React in a DOM, sends events and verifies cleanup.
+
+## @usex/raft-hono
+
+Import `raft` from the package and chain `new Hono().use("/internal/*", raft(node)).get("/internal/id", c => c.text(c.get("raft").getNodeId()))`. Use the same typed node in handlers for reads or validated commands. Scope the middleware to trusted routes. The Hono 5 request check verifies that an unrelated route cannot see the binding.
+
+For all framework adapters the host starts a single node before serving requests, owns authentication and input validation, and stops the node after draining HTTP. They add no administrative routes or automatic retries. Avoid registering another binding named raft.
