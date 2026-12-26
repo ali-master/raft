@@ -198,6 +198,7 @@
         "ws": "^8.22.0",
       },
       "devDependencies": {
+        "@aws-sdk/client-s3": "3.1152.0",
         "@opentelemetry/sdk-trace-base": "2.12.0",
         "@testcontainers/redis": "^12.2.1",
         "@types/opossum": "^8.1.9",

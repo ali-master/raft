@@ -146,3 +146,19 @@ If a canary fails, revert the release and confirm the old template has been reco
 Leave `protocolVersions` unset for the existing v1 RPC envelope. Set `protocolVersions: [1, 2]` on both senders and receivers during a rolling upgrade. Each request advertises supported versions. The receiver chooses the highest common version before dispatch. V2 echoes an independent random RPC ID and version in each response. The sender rejects mismatches. Missing version fields mean v1. The log format, transport codecs and snapshot formats still need independent compatibility checks.
 
 Only require `[2]` once all members support v2. A legacy binary can process an incoming request before its v1 reply is rejected. Version negotiation does not authenticate peers. Keep authenticated transport enabled. Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts` to exercise a mixed cluster, incompatible requests before term changes and mismatched acknowledgments.
+
+## S3-compatible backups
+
+Install `@aws-sdk/client-s3` in the calling application. Pass an AWS SDK v3 aggregate client in Node or Bun with a private bucket, TLS and credentials restricted to the backup prefix. Use a separate persisted 32-byte key from your secrets manager. Keep historical keys until the corresponding objects expire.
+
+```ts
+import { S3 } from "@aws-sdk/client-s3";
+import { AtRestKeys, S3Backup } from "@usex/raft";
+
+const store = new S3Backup(new S3({ region }), new AtRestKeys("k1", { k1: backupKey }));
+const key = "orders/" + crypto.randomUUID();
+const receipt = await store.upload(node, bucket, key);
+const bytes = await store.download(bucket, key, receipt.clusterId);
+```
+
+Record the receipt and exact key outside the cluster. The provider must honor conditional PutObject with If-None-Match * to prevent replacement. Enable bucket versioning or object lock for stronger retention. AES-GCM binds the cluster ID and object key. Loading also verifies archive integrity. Each object is buffered in memory and capped at 128 MiB after encryption. Use `sh ops/test-minio.sh` for a disposable MinIO round trip, overwrite rejection and integrity tests. No credentials or keys go in the archive.

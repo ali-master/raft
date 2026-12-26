@@ -66,6 +66,7 @@ export { LevelStorage } from "./persistence/level-storage";
 
 export { MemoryStorage } from "./persistence/memory-storage";
 export { inspectArchive, recoverAt } from "./persistence/recovery-archive";
+export { S3Backup } from "./persistence/s3";
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";
 export { RaftEngine as RaftConsensusLibrary } from "./raft-engine";
