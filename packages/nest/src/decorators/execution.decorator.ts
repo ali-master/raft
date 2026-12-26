@@ -1,0 +1,43 @@
+import { ServiceUnavailableException, Inject } from "@nestjs/common";
+import { RaftState  } from "@usex/raft";
+import type {RaftNode} from "@usex/raft";
+import { RAFT_NODE } from "../constants";
+
+const injected = Symbol("raftNode");
+
+function intercept(
+  run: (node: RaftNode, invoke: () => unknown) => unknown,
+): MethodDecorator {
+  return (target, key, descriptor: PropertyDescriptor) => {
+    if (typeof target === "function" || typeof descriptor.value !== "function")
+      throw new TypeError("Expected an instance method");
+    if (!Reflect.hasOwnMetadata(injected, target)) {
+      Inject(RAFT_NODE)(target, injected);
+      Reflect.defineMetadata(injected, true, target);
+    }
+    const method = descriptor.value;
+    const wrapper = function (
+      this: { [injected]: RaftNode },
+      ...args: unknown[]
+    ) {
+      const node = this[injected];
+      if (!node) throw new ServiceUnavailableException("Missing Raft node");
+      return run(node, () => method.apply(this, args));
+    };
+    for (const name of Reflect.getOwnMetadataKeys(method))
+      Reflect.defineMetadata(
+        name,
+        Reflect.getOwnMetadata(name, method),
+        wrapper,
+      );
+    Object.defineProperty(wrapper, "name", { value: String(key) });
+    descriptor.value = wrapper;
+  };
+}
+export function LeaderOnly(): MethodDecorator {
+  return intercept((node, invoke) => {
+    if (!node.isRunning() || node.getState() !== RaftState.LEADER)
+      throw new ServiceUnavailableException("Running Raft leader required");
+    return invoke();
+  });
+}
