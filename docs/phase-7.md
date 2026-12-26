@@ -1,4 +1,3 @@
-
 # Phase 7 · Developer tools
 
 The ESM packages under `ecosystem/` are local Bun workspaces. Run `bun install --frozen-lockfile` at the root and build the workspace before testing. In each package run `bun run build` then `bun run test`. The checks import the public entry point and exercise emitted JavaScript. Use Node 22.22+ or Bun 1.5 as indicated. No registry publication is required.
@@ -102,3 +101,20 @@ Save the JSON and open two comparable reports in Observatory. The runner records
 Run `node ecosystem/create-raft-app/dist/cli.js my-counter` from the built workspace or `create-raft-app my-counter` with the executable installed. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
 
 Enter the project and run `bun start` twice with Node 22.22+ on PATH. The counter advances from 1 to 2 through a local SQLite database, Raft log and loopback TCP endpoint. Run only one process per directory. The starter is deliberately single-voter. The generator test creates a temporary app outside the workspace, rejects overwrite and verifies persistence across separate processes.
+
+## Phase verification
+
+Run these commands from the workspace root with Bun and Node on PATH.
+
+```sh
+bun install --frozen-lockfile
+bun run build
+bun run test:types
+bun run lint
+node --test ecosystem/*/check.mjs
+node --test ecosystem/pack.mjs
+```
+
+The archive check packs core and the 15 ecosystem packages, creates a disposable external client and verifies ESM imports and TypeScript resolution with strict indexed access and exact optional properties. Before publication Bun needs overrides for the local @usex/raft and @usex/raft-cli archives in the consumer manifest. The test creates those overrides automatically. Registry access or a populated package cache is needed for third-party dependencies.
+
+The final local checks passed 564 tests including 300 core checks plus the opt-in MinIO case, 82 Nest, 31 Nest playground, 70 KV, one SDK, 43 dashboard, 15 live command, two Grafana, two operator and 17 ecosystem checks. The Helm rendering checks, Prometheus alert fixtures, bounded TLC model, negative control, clean build, local Chromium check, CLI and stdio checks were separate. These checks cover local installations and disposable infrastructure. The packages have not been released.
