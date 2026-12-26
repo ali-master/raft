@@ -1,5 +1,41 @@
 # Phase 3 — NestJS coordination
 
+## Start here
+
+Build the core before the NestJS package. Use the [module setup](../packages/nest/README.md#module-configuration) and TypeScript decorator settings from the package guide. Register a single default node per Nest application. This example assumes a new group and writable per-node storage.
+
+```ts
+import { Inject, Injectable, Module } from "@nestjs/common";
+import {
+  CoordinationStateMachine, DistributedLock, RaftCoordination, RaftModule,
+} from "@usex/raft-nestjs";
+
+@Injectable()
+class Jobs {
+  constructor(@Inject(RaftCoordination) private readonly raft: RaftCoordination) {}
+
+  @DistributedLock("daily-import", { ttl: 30_000 })
+  async allocate() {
+    return {
+      fence: this.raft.currentFence("daily-import"),
+      id: await this.raft.nextId(),
+    };
+  }
+}
+
+@Module({
+  imports: [RaftModule.forRoot({
+    nodeId: "jobs-1",
+    clusterId: "jobs",
+    stateMachine: new CoordinationStateMachine(),
+  })],
+  providers: [Jobs],
+})
+export class JobsModule {}
+```
+
+Route calls to the current leader. Store a fence with the protected write during the locked method when the operation touches an external system. A returned token is not proof of current ownership. Shut down the Nest application to release resources.
+
 ## Leader-only methods
 
 Import `LeaderOnly` from `@usex/raft-nestjs` and use `@LeaderOnly() execute(delta: number) { return this.count += delta; }` on an instance method of a Nest provider or controller in a module importing `RaftModule`. Nest injects the default node through a private symbol. The wrapper preserves method metadata, arguments, receiver and return value. Calls without injection or on a stopped node, follower or candidate throw `ServiceUnavailableException` before invoking the method.
@@ -130,3 +166,8 @@ CacheModule.registerAsync({
 Use a new store instance per namespace and Keyv's default string serializer. The store supports get, set, delete and namespace clear. Writes commit through Raft and reads require a leader ReadIndex. Direct calls on followers fail. Route cache traffic accordingly. A TTL of zero disables expiration. Expiry is logical on read. Expired records remain in storage until overwritten, deleted or cleared. Keep keys bounded and avoid storing large or sensitive objects. This store has no automatic eviction.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "Keyv"`. The compiled package also passed a Node smoke test with Keyv 5.6.0 and cache-manager 7.2.12 using set, get and del.
+
+
+## Phase verification
+
+Run the [workspace checks](phase-2.md#phase-verification) with Docker available. The phase checkpoint passed 283 core tests, 82 NestJS tests, 31 NestJS playground tests, 38 KV tests and 22 Observatory tests. The NestJS test fixtures include real Raft nodes with in-process transport and separate Redis-backed integration tests. They do not establish clock synchronization, downstream enforcement of fencing tokens, cross-region timing or exactly-once execution of external jobs.

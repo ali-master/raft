@@ -9,6 +9,8 @@ This package provides `RaftModule`, `RaftService`, injection decorators, event-d
 
 The default node uses a no-op state machine. Decorated observers receive events for telemetry. Use a state machine to update application data and support snapshot recovery.
 
+The [coordination guide](../../docs/phase-3.md) covers leader and quorum checks, replicated transactions, event hooks, cron, fencing, semaphores, counters, rate limits, IDs, Keyv and testing utilities. Coordination commands require a compatible state machine on every replica.
+
 ## Contents
 
 - [Install and run](#install-and-run)
