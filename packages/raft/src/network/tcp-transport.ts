@@ -2,6 +2,8 @@ import {
   createServer as createTlsServer,
   connect as connectTls,
 } from "node:tls";
+import { X509Certificate } from "node:crypto";
+import type { TLSSocket } from "node:tls";
 import { createServer, createConnection } from "node:net";
 import type { Socket, Server } from "node:net";
 import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
@@ -17,6 +19,7 @@ export interface TcpTls {
   ca: string | Buffer;
   cert: string | Buffer;
   key: string | Buffer;
+  identities?: Readonly<Record<string, string>>;
 }
 
 export interface TcpEndpoint {
@@ -79,6 +82,7 @@ function receiveFrame(
 
 export class TcpTransport implements RaftTransport {
   private server: Server | undefined;
+  private readonly pins = new Map<string, string>();
   private readonly sockets = new Set<Socket>();
   constructor(
     private readonly id: string,
@@ -103,6 +107,32 @@ export class TcpTransport implements RaftTransport {
       maxFrameBytes > 0xffffffff
     )
       throw new Error("Invalid TCP configuration");
+    if (tls?.identities !== undefined) {
+      for (const peer of Object.keys(endpoints)) {
+        const pin = tls.identities[peer];
+        if (
+          typeof pin !== "string" ||
+          !/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(pin)
+        )
+          throw new Error("Invalid peer certificate fingerprint");
+        this.pins.set(peer, pin.toUpperCase());
+      }
+      if (
+        new Set(this.pins.values()).size !== this.pins.size ||
+        new X509Certificate(tls.cert).fingerprint256 !== this.pins.get(id)
+      )
+        throw new Error("Duplicate or mismatched node identity");
+    }
+  }
+
+  private verifyIdentity(socket: Socket, id: string) {
+    if (!this.pins.size) return;
+    const certificate = (socket as TLSSocket).getPeerCertificate();
+    if (
+      !certificate?.raw ||
+      new X509Certificate(certificate.raw).fingerprint256 !== this.pins.get(id)
+    )
+      throw new Error("Unexpected Raft node identity");
   }
   get port(): number | undefined {
     const address = this.server?.address();
@@ -125,6 +155,7 @@ export class TcpTransport implements RaftTransport {
             request.to !== this.id
           )
             throw new Error("Unknown TCP peer");
+          this.verifyIdentity(socket, request.from);
           return receive(request);
         })
         .then((reply) =>
@@ -187,6 +218,16 @@ export class TcpTransport implements RaftTransport {
     const abort = () => socket.destroy();
     signal.addEventListener("abort", abort, { once: true });
     try {
+      if (this.pins.size) {
+        await new Promise<void>((resolve, reject) => {
+          socket.once("error", reject);
+          socket.once("close", () =>
+            reject(new Error("Peer disconnected during TLS handshake")),
+          );
+          socket.once("secureConnect", () => resolve());
+        });
+        this.verifyIdentity(socket, message.to);
+      }
       const response = receiveFrame(socket, this.maxFrameBytes, this.codec);
       socket.write(bytes);
 

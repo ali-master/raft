@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { writeFileSync, rmSync, readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,15 +21,15 @@ function issue(id: string, ca = "ca", ip = "127.0.0.1"): TcpTls {
     "ec_paramgen_curve:prime256v1",
     "-nodes",
     "-keyout",
-    `${id  }.key`,
+    `${id}.key`,
     "-subj",
-    `/CN=${  id}`,
+    `/CN=${id}`,
     "-out",
-    `${id  }.csr`,
+    `${id}.csr`,
   );
   writeFileSync(
-    join(dir, `${id  }.ext`),
-    `subjectAltName=IP:${  ip  }\nextendedKeyUsage=clientAuth,serverAuth\n`,
+    join(dir, `${id}.ext`),
+    `subjectAltName=IP:${ip}\nextendedKeyUsage=clientAuth,serverAuth\n`,
   );
   openssl(
     "x509",
@@ -36,20 +37,20 @@ function issue(id: string, ca = "ca", ip = "127.0.0.1"): TcpTls {
     "-days",
     "1",
     "-in",
-    `${id  }.csr`,
+    `${id}.csr`,
     "-CA",
-    `${ca  }.pem`,
+    `${ca}.pem`,
     "-CAkey",
-    `${ca  }.key`,
+    `${ca}.key`,
     "-CAcreateserial",
     "-extfile",
-    `${id  }.ext`,
+    `${id}.ext`,
     "-out",
-    `${id  }.pem`,
+    `${id}.pem`,
   );
   return {
-    cert: readFileSync(join(dir, `${id  }.pem`)),
-    key: readFileSync(join(dir, `${id  }.key`)),
+    cert: readFileSync(join(dir, `${id}.pem`)),
+    key: readFileSync(join(dir, `${id}.key`)),
     ca: readFileSync(join(dir, "ca.pem")),
   };
 }
@@ -67,11 +68,11 @@ beforeAll(() => {
       "-days",
       "1",
       "-keyout",
-      `${name  }.key`,
+      `${name}.key`,
       "-out",
-      `${name  }.pem`,
+      `${name}.pem`,
       "-subj",
-      `/CN=${  name}`,
+      `/CN=${name}`,
       "-addext",
       "basicConstraints=critical,CA:TRUE",
     );
@@ -123,4 +124,34 @@ it("authenticates both ends before delivering a TCP request", async () => {
     rpc(a, issue("wrong", "ca", "127.0.0.2"), receive),
   ).rejects.toThrow();
   expect(receive).not.toHaveBeenCalled();
+});
+
+it("binds client and server identities to distinct node certificates", async () => {
+  const identities = {
+    a: new X509Certificate(a.cert).fingerprint256,
+    b: new X509Certificate(b.cert).fingerprint256,
+  };
+  const client = { ...a, identities };
+  const server = { ...b, identities };
+  await expect(rpc(client, server)).resolves.toEqual({ term: 1 });
+  const impostor = issue("different");
+  const receive = vi.fn(async () => ({ term: 1 }));
+  await expect(rpc(impostor, server, receive)).rejects.toThrow();
+  await expect(rpc(client, impostor, receive)).rejects.toThrow("identity");
+  await expect(
+    rpc(
+      { ...a, identities: { a: identities.a, b: identities.a } },
+      server,
+      receive,
+    ),
+  ).rejects.toThrow("identity");
+  expect(receive).not.toHaveBeenCalled();
+});
+
+it("validates the candidate field for vote messages", async () => {
+  const { parseRequest } = await import("../../src/network/wire");
+  expect(()=>parseRequest({
+    type:MessageType.VOTE_REQUEST,from:"a",to:"b",clusterId:"secure",
+    payload:{term:1,leaderId:"a",candidateId:"c",lastLogIndex:0,lastLogTerm:0},
+  })).toThrow("sender");
 });

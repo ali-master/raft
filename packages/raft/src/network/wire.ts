@@ -61,8 +61,10 @@ export function parseRequest(raw: unknown): RaftRequest {
     !index(payload.term) ||
     typeof request.from !== "string" ||
     !request.from ||
-    ("leaderId" in payload ? payload.leaderId : payload.candidateId) !==
-      request.from
+    (request.type === MessageType.VOTE_REQUEST ||
+    request.type === MessageType.PRE_VOTE_REQUEST
+      ? request.payload.candidateId
+      : request.payload.leaderId) !== request.from
   )
     throw new Error("Invalid RPC sender");
   switch (request.type) {
