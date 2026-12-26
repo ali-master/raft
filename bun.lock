@@ -34,6 +34,13 @@
         "raft": "dist/cli.js",
       },
     },
+    "ecosystem/lock": {
+      "name": "@usex/raft-lock",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
     "ecosystem/scheduler": {
       "name": "@usex/raft-scheduler",
       "version": "0.0.0",
@@ -1538,6 +1545,8 @@
     "@usex/raft-cli": ["@usex/raft-cli@workspace:ecosystem/cli"],
 
     "@usex/raft-kv-server": ["@usex/raft-kv-server@workspace:packages/kv-server"],
+
+    "@usex/raft-lock": ["@usex/raft-lock@workspace:ecosystem/lock"],
 
     "@usex/raft-nestjs": ["@usex/raft-nestjs@workspace:packages/nest"],
 

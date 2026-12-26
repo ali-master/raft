@@ -46,3 +46,9 @@ await stop();
 ```
 
 Register on all nodes with matching names, time zones, synchronized clocks and expressions. Only the leader claims a slot. The replicated maximum slot suppresses duplicates after failover. A read barrier and term check precede work. Crashes can leave a claimed job unfinished. Make external writes idempotent and monitor failures. Long-running jobs skip overlapping ticks. The tests cover a real timer, duplicate claims across snapshot restoration and term changes.
+
+## @usex/raft-lock
+
+Install the same coordination state machine as for scheduling. On the leader use `await withLock(node, machine, "ledger", 30000, async (token, expiresAt) => writeIfNewer(token, expiresAt))`. The replicated permit uses the same `lock:` prefix as Nest. A contender fails immediately after the conflicting claim is applied. The callback receives a monotonic fencing token and an absolute Unix millisecond expiry.
+
+Persist and enforce the token at the protected resource. Work can outlive a TTL and a successful external effect may precede an expiry or release error. There is no implicit renewal, cancellation or retry. Keep clocks synchronized. The package check exercises contention, exception propagation, release and fencing.
