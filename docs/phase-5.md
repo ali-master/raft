@@ -68,3 +68,7 @@ Run on a healthy unweighted cluster of at least three voters without partitions,
 ### Automatic safety checks
 
 Each displayed frame checks for multiple leaders in a term, conflicts between committed log entries and violations of applied ≤ commit ≤ last log index. Election checks also include retained leader events. Different terms may temporarily have different leaders. Uncommitted suffixes can diverge. Alerts are scoped to the sampled view, with gaps possible during reconnection and beyond retention limits. The safety checks test covers each violation and the uncommitted exception. These checks are diagnostic and cannot prove correctness.
+
+## Network topology
+
+Select a node in the topology and expand **Link status**. Outbound and inbound columns describe which node initiated the RPC. Each value is the latest round-trip duration within five seconds of the frame. Offline and blocked states override samples. Failed requests and missing samples have separate labels. The topology timing test checks direction, pending sends, failure and expiry.

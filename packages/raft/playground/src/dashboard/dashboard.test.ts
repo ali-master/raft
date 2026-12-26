@@ -1,4 +1,4 @@
-import { sampleHistory, safetyIssues, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent    } from "./model";
+import { sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, inspectFrame, electionSteps, describeEvent     } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -461,4 +461,15 @@ test("safety checks distinguish divergent uncommitted tails from conflicts",()=>
   journal.publish("leader_elected","c",{term:1});
   b.lastApplied=2;
   expect(safetyIssues([a,b],journal.history)).toHaveLength(2);
+});
+
+test("topology separates RPC directions, failures and stale timing",()=>{
+  const journal=new EventJournal();
+  const first=journal.publish("rpc","a",{target:"b",phase:"received",duration:2});
+  journal.publish("rpc","b",{target:"a",phase:"failed"});
+  journal.publish("rpc","a",{target:"b",phase:"sent"});
+  const events=journal.history.slice().reverse();
+  expect(linkStatus(events,"a","b",first.time)).toBe("2 ms");
+  expect(linkStatus(events,"b","a",first.time)).toBe("Failed");
+  expect(linkStatus(events,"a","b",first.time+5001)).toBe("No sample");
 });

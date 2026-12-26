@@ -195,3 +195,21 @@ export function safetyIssues(
   }
   return [...issues];
 }
+
+export function linkStatus(
+  events: ObservatoryEvent[],
+  from: string,
+  to: string,
+  time: number,
+) {
+  const latest = events.find(
+    (event) =>
+      event.type === "rpc" &&
+      event.nodeId === from &&
+      event.data.target === to &&
+      ["received", "failed", "blocked"].includes(String(event.data.phase)),
+  );
+  if (!latest || time - latest.time > 5000) return "No sample";
+  if (latest.data.phase === "received") return `${latest.data.duration} ms`;
+  return latest.data.phase === "blocked" ? "Blocked" : "Failed";
+}

@@ -1,9 +1,9 @@
 import {
   quorumFor,
+  linkStatus,
   isHeartbeat,
   inspectFrame,
-  eventFamily,
-  describeEvent,
+  eventFamily, describeEvent 
 } from "./model";
 import { scenarios } from "./chaos";
 import { Analysis } from "./analysis";
@@ -751,6 +751,44 @@ function App() {
                 reducedMotion={reducedMotion}
                 connected={connected}
               />
+              {state && selectedNode && (
+                <details className="border-t px-5 py-3 text-xs">
+                  <summary className="cursor-pointer">
+                    Link status · {selectedNode.id}
+                  </summary>
+                  <table className="w-full text-left mono mt-3">
+                    <caption className="text-muted-foreground">
+                      Latest RPC round trip within 5 seconds
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Peer</th>
+                        <th>Outbound</th>
+                        <th>Inbound</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {nodes
+                        .filter((n) => n.id !== selectedNode.id)
+                        .map((n) => {
+                          const status = (from: string, to: string) =>
+                            !n.running || !selectedNode.running
+                              ? "Offline"
+                              : state.blockedLinks.includes(`${from  }->${  to}`)
+                                ? "Blocked"
+                                : linkStatus(events, from, to, state.time);
+                          return (
+                            <tr key={n.id}>
+                              <td className="py-2">{n.id}</td>
+                              <td>{status(selectedNode.id, n.id)}</td>
+                              <td>{status(n.id, selectedNode.id)}</td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </details>
+              )}
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 text-[10px] text-muted-foreground md:px-6">
                 <div className="flex flex-wrap gap-4">
                   <span className="flex items-center gap-1.5">
