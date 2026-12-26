@@ -1,6 +1,7 @@
-import type { Provider } from "@nestjs/common";
+import {  Logger } from "@nestjs/common";
+import type {Provider} from "@nestjs/common";
 import { DiscoveryService } from "@nestjs/core";
-import type { RaftNode } from "@usex/raft";
+import type { RaftNode, RaftEventType, RaftEvent } from "@usex/raft";
 import type { EventEmitter } from "eventemitter3";
 import { RAFT_NODE, RAFT_EVENT_METADATA, RAFT_EVENT_BUS } from "../constants";
 import type { RaftEventHandlerMetadata } from "../interfaces";
@@ -16,31 +17,52 @@ export const raftEventBusProvider: Provider = {
 
 export const raftEventHandlerProvider: Provider = {
   provide: Symbol("RAFT_EVENT_HANDLER_INIT"),
-  useFactory: async (discovery: DiscoveryService, eventBus: EventEmitter) => {
-    const providers = discovery.getProviders();
-    const controllers = discovery.getControllers();
-
-    const instances = [...providers, ...controllers];
-
-    for (const wrapper of instances) {
-      const { instance } = wrapper;
-      if (!instance || !instance.constructor) {
-        continue;
-      }
-
-      const eventHandlers =
-        Reflect.getMetadata(
-          RAFT_EVENT_METADATA.EVENT_TYPE,
-          instance.constructor,
-        ) || [];
-
-      for (const handler of eventHandlers as RaftEventHandlerMetadata[]) {
-        const handlerMethod = instance[handler.propertyKey];
-        if (typeof handlerMethod === "function") {
-          eventBus.on(handler.eventType, handlerMethod.bind(instance));
+  useFactory: (discovery: DiscoveryService, eventBus: EventEmitter) => {
+    const listeners = new Map<
+      RaftEventType,
+      Set<(event: RaftEvent) => unknown>
+    >();
+    const logger = new Logger("RaftEvents");
+    const dispatch = (event: RaftEvent) => {
+      const handlers = listeners.get(event.type);
+      if (!handlers) return;
+      for (const handle of handlers) {
+        try {
+          Promise.resolve(handle(event)).catch((error) => logger.error(error));
+        } catch (error) {
+          logger.error(error);
         }
       }
-    }
+    };
+    return {
+      onModuleInit() {
+        const wrappers = [
+          ...discovery.getProviders(),
+          ...discovery.getControllers(),
+        ];
+        const instances = new Set(wrappers.map(({ instance }) => instance));
+        for (const instance of instances) {
+          if (!instance?.constructor) continue;
+          const handlers: RaftEventHandlerMetadata[] =
+            Reflect.getMetadata(
+              RAFT_EVENT_METADATA.EVENT_TYPE,
+              instance.constructor,
+            ) ?? [];
+          for (const { eventType, propertyKey } of handlers) {
+            const method = instance[propertyKey];
+            if (typeof method !== "function") continue;
+            const group = listeners.get(eventType) ?? new Set();
+            group.add(method.bind(instance));
+            listeners.set(eventType, group);
+          }
+        }
+        if (listeners.size) eventBus.on("raftEvent", dispatch);
+      },
+      onModuleDestroy() {
+        if (listeners.size) eventBus.off("raftEvent", dispatch);
+        listeners.clear();
+      },
+    };
   },
   inject: [DiscoveryService, RAFT_EVENT_BUS],
 };

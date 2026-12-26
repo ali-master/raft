@@ -7,7 +7,7 @@
 
 This package provides `RaftModule`, `RaftService`, injection decorators, event-decorator metadata, and an experimental `AdaptiveConsensusService`. `RaftModule` creates one default node, starts it during application bootstrap, and stops it during application shutdown.
 
-**Current limits:** the default node uses a no-op state machine, and automatic event-decorator delivery has an unresolved mismatch with the core event channel. This guide shows working direct subscriptions and explicit state-machine wiring as well as the decorator reference. A committed proposal alone does not prove your application data changed. Core persistence/membership and adaptive-timing limitations also apply.
+The default node uses a no-op state machine. Decorated observers receive events for telemetry. Use a state machine to update application data and support snapshot recovery.
 
 ## Contents
 
@@ -322,7 +322,9 @@ export class DeclarativeObserver {
 }
 ```
 
-This is valid decorator syntax, **not a working automatic event subscription in this release**. The automatic handler provider subscribes to enum-named channels (`leader_elected`, etc.), whereas the core emits structured events on `raftEvent` and selected camel-case aliases. Use `ConsensusObserver` above for reliable observation until that integration is repaired. Register decorated classes in `providers`; decorators alone do not instantiate them.
+Register decorated classes as providers or controllers. The module discovers handlers during initialization, dispatches the core `raftEvent` envelope by type, and unregisters the listener at module destruction. The handler receives `{ type, nodeId, timestamp, data }`. Observer exceptions are logged. Consensus does not wait for asynchronous observers.
+
+`@OnLogCommitted()` runs after local application, including replay, no-op and membership entries. Inspect `event.data.commandType` before counting application commands. The payload contains the index, term and command type. Use a state machine for command processing.
 
 `@RaftEvent(type)` stores metadata for the decorated method. Every convenience decorator below takes **no arguments** and selects the listed `RaftEventType` member:
 
@@ -332,7 +334,7 @@ This is valid decorator syntax, **not a working automatic event subscription in 
 | `OnLeaderElected`                                                    | `LEADER_ELECTED`                                                         |
 | `OnVoteGranted` / `OnVoteDenied`                                     | `VOTE_GRANTED` / `VOTE_DENIED`                                           |
 | `OnLogReplicated`                                                    | `LOG_REPLICATED`                                                         |
-| `OnLogCommitted`                                                     | **`LOG_REPLICATED`**, an append-time event, not a commit/apply guarantee |
+| `OnLogCommitted` | `LOG_APPLIED` after local application |
 | `OnHeartbeatReceived` / `OnElectionTimeout`                          | `HEARTBEAT_RECEIVED` / `ELECTION_TIMEOUT`                                |
 | `OnConfigurationChanged`                                             | `CONFIGURATION_CHANGED`                                                  |
 | `OnSnapshotCreated`                                                  | `SNAPSHOT_CREATED`                                                       |
@@ -361,7 +363,7 @@ This is valid decorator syntax, **not a working automatic event subscription in 
 
 There is no `OnLogApplied` convenience export; use `RaftEvent(RaftEventType.LOG_APPLIED)` for metadata or the direct subscription above. Not every enum category is emitted on every path.
 
-Advanced metadata exports are `RAFT_EVENT_METADATA`, `RAFT_METADATA`, `RaftEventHandlerMetadata`, `RaftNodeMetadata`, and `RaftEventHandler`. `new RaftEventScanner(discoveryService).scanForEventHandlers()` returns registered handler metadata, not bound listeners. `createRaftEventHandler(eventType, handler)` creates a method decorator; its `handler` argument is currently ignored and the decorated method is recorded instead. Neither helper repairs automatic delivery.
+Advanced metadata exports are `RAFT_EVENT_METADATA`, `RAFT_METADATA`, `RaftEventHandlerMetadata`, `RaftNodeMetadata`, and `RaftEventHandler`. `new RaftEventScanner(discoveryService).scanForEventHandlers()` returns registered handler metadata, not bound listeners. `createRaftEventHandler(eventType, handler)` creates a method decorator; its `handler` argument is currently ignored and the decorated method is recorded instead.
 
 ## Use your own state machine
 
@@ -541,7 +543,7 @@ Events use Nest's `EventEmitter2`, independently from `RAFT_EVENT_BUS`. The expo
 | Symptom                                            | What to check                                                                                  |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Nest cannot resolve `RAFT_NODE_worker`             | Explicitly register the named token; the node decorator does not create it.                    |
-| Decorated method never fires                       | Use the direct `raftEvent` subscription; automatic enum-channel wiring is currently broken.    |
+| Decorated method never fires | Register the class as a provider or controller and confirm the node emits the selected type. |
 | Proposal resolves but application state is empty   | Default state machine is a no-op; wire a real state machine.                                   |
 | Partial Redis/network configuration breaks startup | Merge nested defaults rather than replacing them with incomplete objects.                      |
 | Unexpected dependency injection failure under Bun  | Use compiled Nest output or explicit injection decorators; preserve legacy decorator settings. |

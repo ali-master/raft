@@ -111,10 +111,15 @@ describe("Nest playground: committed application data", () => {
   });
 
   it("delivers actual election and commit events to decorated handlers", async () => {
-    await raft.propose({ audit: true });
     const probe = module.get(EventProbe);
+    const before = probe.commits.length;
+    await raft.propose({ audit: true });
     expect.soft(probe.leaders.length).toBeGreaterThan(0);
-    expect(probe.commits.length).toBeGreaterThan(0);
+    expect(probe.commits).toHaveLength(before + 1);
+    expect(probe.commits.at(-1)).toMatchObject({
+      type: "log_applied",
+      data: { index: raft.getNode()!.getLastApplied() },
+    });
   });
 
   it("reads a cache value after the write is committed", async () => {

@@ -128,7 +128,7 @@ curl -i "$API/cache/readme:greeting" \
 
 This is not an invalid payload according to the intended cache contract. The DTO lacks validation metadata while the global pipe uses `whitelist: true` and `forbidNonWhitelisted: true`. Cache/task/lock/game DTOs and the add-node DTO share that issue; their Swagger schemas also omit fields. Do not work around it by sending empty objects or removing global validation: required inputs would then go unchecked.
 
-After a mutation succeeds, read the record back on the serving node and other replicas. Current `@OnLogCommitted()` handlers subscribe through a broken event bridge and the default Raft module has no application state machine. A returned task/lock/game object can therefore describe a proposal whose record was never added to application state. TTL replay and serialized `Date` handling have additional limitations.
+After a mutation succeeds, read the record back on the serving node and other replicas. The default Raft module has no application state machine. Commit events report application progress without the command payload. A returned task/lock/game object can therefore describe a proposal whose record was never added to application state. TTL replay and serialized `Date` handling have additional limitations.
 
 Several Swagger success annotations differ from runtime defaults. Tables below use Nest's actual handler status: a POST without `@HttpCode` returns 201; a DELETE without it returns 200.
 

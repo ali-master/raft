@@ -165,7 +165,7 @@ describe("Providers", () => {
   describe("raftEventHandlerProvider", () => {
     it("should register event handlers from providers", async () => {
       const mockOn = vi.fn();
-      const mockEventBus = { on: mockOn } as any;
+      const mockEventBus = { on: mockOn, off: vi.fn() } as any;
 
       const mockHandler = vi.fn();
       class TestHandler {
@@ -210,18 +210,25 @@ describe("Providers", () => {
 
       await module.init();
 
-      expect(mockOn).toHaveBeenCalledWith("test_event", expect.any(Function));
+      expect(mockOn).toHaveBeenCalledWith("raftEvent", expect.any(Function));
+      const dispatch = mockOn.mock.calls[0]![1];
+      dispatch({ type: "other" });
+      expect(mockHandler).not.toHaveBeenCalled();
+      const event = { type: "test_event" };
+      dispatch(event);
+      expect(mockHandler).toHaveBeenCalledWith(event);
     });
 
     it("should bind event handler methods correctly", async () => {
       const mockOn = vi.fn();
-      const mockEventBus = { on: mockOn } as any;
+      const mockEventBus = { on: mockOn, off: vi.fn() } as any;
 
+      const observed = vi.fn();
       class TestHandler {
         value = "test";
 
         handleEvent() {
-          return this.value;
+          observed(this.value);
         }
       }
 
@@ -267,7 +274,8 @@ describe("Providers", () => {
       const boundHandler = mockOn.mock.calls[0]?.[1];
 
       // Call it and check if 'this' is bound correctly
-      expect(boundHandler()).toBe("test");
+      boundHandler({ type: "test_event" });
+      expect(observed).toHaveBeenCalledWith("test");
     });
 
     it("should handle providers without event handlers", async () => {

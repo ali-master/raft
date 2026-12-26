@@ -69,3 +69,9 @@ Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts`. 
 RaftLog uses immediate WAL flushes. A single queue orders record writes, file synchronization, metadata replacement and segment rotation. The queue advances only after the record and its metadata are written. After an ambiguous I/O failure, subsequent flushes on that instance reject. Stop the node and inspect its files before reopening. Direct WALEngine consumers can still select a buffered interval and explicitly await sync or close.
 
 Run `bun run --cwd packages/raft test run test/persistence/ test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts`. Tests include ten concurrent writes read back before closing the writer and simulated loss of the backing directory. File synchronization can increase write latency. These tests do not establish power-loss safety for directory entries, Redis or the underlying device.
+
+## NestJS event delivery
+
+Nest binds providers and controllers at module initialization and removes the event listener at shutdown. The bridge sends the structured core envelope to handlers registered for its type. OnLogCommitted observes LOG_APPLIED, including replay. OnLogReplicated observes the original append-time notification. Observer side effects must tolerate replay. See the [Nest event reference](../packages/nest/README.md#events-and-decorators).
+
+Build with `bun run --cwd packages/raft build` and `bun run --cwd packages/nest build`. Run `bun run --cwd packages/nest test run` and `bun run --cwd packages/nest/playground test -t "delivers actual"`. The integration probe observes an election and exactly one new application event for its proposed command.
