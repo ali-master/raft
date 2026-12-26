@@ -184,6 +184,22 @@ describe("playground regression paths", () => {
     expect(counters[0]!.value).toBe(3);
   });
 
+  it("confirms a fresh ReadIndex quorum without appending and rejects a partitioned leader", async () => {
+    const { members, counters } = await cluster(3);
+    const leader = members.find((n) => n.getState() === RaftState.LEADER)!;
+    const followers = members.filter((n) => n !== leader);
+    await leader.appendLog(6);
+    await expect(followers[0]!.readIndex()).rejects.toThrow("leader");
+    await leader.createSnapshot();
+    const last = leader.getLog().getLastIndex();
+    expect(await leader.readIndex()).toBe(last);
+    expect(leader.getLastApplied()).toBeGreaterThanOrEqual(last);
+    expect(counters[members.indexOf(leader)]!.value).toBe(6);
+    expect(leader.getLog().getLastIndex()).toBe(last);
+    await Promise.all(followers.map((n) => n.stop()));
+    await expect(leader.readIndex()).rejects.toThrow(/quorum|leader/);
+  }, 20000);
+
   it("restores an offline follower through a snapshot and refuses minority commits", async () => {
     const { members, counters, configs } = await cluster(3, 5);
     const leader = members.find(

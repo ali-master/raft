@@ -497,6 +497,68 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       : null;
   }
 
+  public async readIndex(): Promise<number> {
+    const term = this.currentTerm;
+    const index = this.commitIndex;
+    const configuration = this.activeConfiguration;
+    if (
+      !this.isRunning() ||
+      this.state !== RaftState.LEADER ||
+      this.leaderBarrier === undefined ||
+      index < this.leaderBarrier
+    )
+      throw new RaftValidationException(
+        "ReadIndex requires a leader with a current-term commit",
+      );
+
+    const voters = new Set([this.config.nodeId]);
+    // Do not reuse heartbeats started before the read.
+    if (!this.hasQuorum(voters)) {
+      const probe: AppendEntriesRequest = {
+        term,
+        leaderId: this.config.nodeId,
+        prevLogIndex: index,
+        prevLogTerm: term,
+        leaderCommit: index,
+        entries: [],
+      };
+      await Promise.all(
+        this.getPeers()
+          .filter(
+            (id) =>
+              id !== this.config.nodeId && this.peerDiscovery.getPeerInfo(id),
+          )
+          .map(async (id) => {
+            const reply = await this.network
+              .sendAppendEntries(id, probe)
+              .catch(() => undefined);
+            if (!reply) return;
+            if (reply.term > this.currentTerm)
+              await this.becomeFollower(reply.term);
+            if (
+              reply.term === term &&
+              reply.success &&
+              reply.lastLogIndex >= index
+            )
+              voters.add(id);
+          }),
+      );
+    }
+    await this.stateMachineTask;
+    if (
+      !this.isRunning() ||
+      this.state !== RaftState.LEADER ||
+      term !== this.currentTerm ||
+      configuration !== this.activeConfiguration ||
+      this.lastApplied < index ||
+      !this.hasQuorum(voters)
+    )
+      throw new RaftReplicationException(
+        "ReadIndex could not confirm an applied quorum",
+      );
+    return index;
+  }
+
   public async forceElection(): Promise<void> {
     if (!this.isRunning()) {
       throw new RaftValidationException(

@@ -167,7 +167,7 @@ type ApplicationState = StateMachine<SetCommand>;
 - **`getSnapshotData`** serializes the complete application state into bytes. Include your own format version when the application schema evolves.
 - **`applySnapshot`** replaces local application state with the supplied snapshot. Validate the entire payload before replacing existing state. Restore JSON dates/maps explicitly when your state uses them.
 - An application must implement its own command IDs/deduplication if retrying a write could repeat a side effect. The library does not provide a persistent distributed job queue or exactly-once external execution.
-- Reads from your state machine are local reads. There is no public read-index/quorum-barrier API establishing linearizable reads.
+- Direct state-machine reads are local. On the leader, await [readIndex()](../../docs/phase-1.md) before obtaining a consistent local view.
 
 `await node.createSnapshot()` propagates storage and state-machine errors. Automatic snapshot failures are logged separately so that a committed write retains its outcome. Verify recovery with your application before deployment.
 
@@ -197,6 +197,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 | `start()` / `stop()`                    | `Promise<void>`    | Starts/stops this node's transport, timers and persistence lifecycle.                                                        |
 | `isRunning()`                           | `boolean`          | Whether the node is running. A stopped node can still report its last Raft role.                                             |
 | `appendLog(command)`                    | `Promise<boolean>` | Running leader only; resolves `true` after waiting for commitment. Rejects during leadership transfer or failed replication. |
+| `readIndex()` | `Promise<number>` | Confirms current leadership through fresh quorum responses and waits for local application. |
 | `forceElection()`                       | `Promise<void>`    | Requests an election; does not guarantee leadership.                                                                         |
 | `changeClusterConfiguration(memberIds)` | `Promise<void>`    | Leader proposes joint and final configurations; current leader is automatically included. Serialize calls.                   |
 | `transferLeadership(targetPeerId)`      | `Promise<void>`    | Running leader catches up another voting member and waits for confirmed handover.                                            |
