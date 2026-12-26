@@ -79,3 +79,11 @@ POST `/kv/leases/grant` with `{"ttlMs":30000,"changes":[{"type":"SET","key":"wor
 A normal overwrite detaches that key. Renewal rewrites remaining versions at one new revision and emits watch changes. Revocation and expiry delete remaining members at one revision. A stale expiry checks the group's deadline before deleting. As with TTL, deadline enforcement takes effect when the cleanup command commits. Renew before the deadline. The ID is a lookup handle, not an authorization credential.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for grouped expiry, stale cleanup, renewal, overwrite and revocation.
+
+## Namespaces
+
+Use `/namespaces/{namespace}/keys` to list names and append `/{key}` to read, write or delete an item. POST accepts `{"value":"text"}`. GET returns a JSON object with a nullable value. The namespace consists of 1 to 80 ASCII letters, digits, hyphens or underscores. Writes use the same Raft transaction and encrypted version history as public keys. Lists and reads use the local view.
+
+Before upgrading, check for legacy keys starting with a NUL character followed by `raft:`. This prefix is now reserved for internal collections. Move conflicting user keys before rollout. Public KV operations reject reserved keys and hide them from list and watch results. The global revision may still advance. Namespaces provide logical separation. Restrict HTTP access separately when data is private.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for conflicting names, deletion, invalid namespaces, public history, watch and batch isolation.

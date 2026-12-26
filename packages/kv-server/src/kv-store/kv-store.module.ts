@@ -1,3 +1,4 @@
+import { NamespaceController, KVSpaces } from "./spaces";
 import { Module } from "@nestjs/common";
 import { CqrsModule } from "@nestjs/cqrs";
 import { KVStoreController } from "./kv-store.controller";
@@ -23,9 +24,10 @@ const EventHandlers = [ValueSetHandler, ValueDeletedHandler];
 
 @Module({
   imports: [CqrsModule, EncryptionModule, RaftModule],
-  controllers: [KVStoreController],
+  controllers: [KVStoreController, NamespaceController],
   providers: [
     KVStoreService,
+    KVSpaces,
     ...CommandHandlers,
     ...QueryHandlers,
     ...EventHandlers,

@@ -604,7 +604,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("renews and revokes grouped leases, skipping replaced keys and stale expiry commands", async () => {
     const post = (path: string, body: unknown) =>
-      fetch(`${baseUrl  }/kv/leases/${  path}`, {
+      fetch(`${baseUrl}/kv/leases/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -621,7 +621,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       .due(grant.expiresAt)
       .find((entry) => entry.lease?.id === grant.id)!.lease;
     const renewed = await (
-      await post(`${grant.id  }/renew`, { ttlMs: 60000 })
+      await post(`${grant.id}/renew`, { ttlMs: 60000 })
     ).json();
     expect(renewed.applied).toBe(true);
     expect(
@@ -642,7 +642,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       ).applied,
     ).toBe(false);
     await kv.setValue("lease-a", "replaced");
-    const revoke = await fetch(`${baseUrl  }/kv/leases/${  grant.id}`, {
+    const revoke = await fetch(`${baseUrl}/kv/leases/${grant.id}`, {
       method: "DELETE",
     });
     expect((await revoke.json()).applied).toBe(true);
@@ -655,5 +655,46 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       { timeout: 4000 },
     );
     expect(await kv.getValue("lease-b")).toBeNull();
+  });
+
+  it("isolates named key spaces from each other and public operations", async () => {
+    const route = (name: string) => `${baseUrl  }/namespaces/${  name  }/keys`;
+    const write = (name: string, value: string) =>
+      fetch(`${route(name)  }/same`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value }),
+      });
+    const seen: unknown[] = [];
+    const sub = kv.watch(undefined, "").subscribe((e) => seen.push(e));
+    try {
+      expect((await write("blue", "1")).status).toBe(201);
+      expect((await write("green", "2")).status).toBe(201);
+      expect((await write("bad:name", "x")).status).toBe(400);
+      expect(await (await fetch(`${route("blue")  }/same`)).json()).toEqual({
+        value: "1",
+      });
+      expect(await (await fetch(route("green"))).json()).toEqual(["same"]);
+      expect(
+        (await kv.listKeys()).some((key) => key.includes("namespace:blue")),
+      ).toBe(false);
+      const key = `${String.fromCharCode(0)  }raft:namespace:blue:same`;
+      await expect(kv.getValue(key)).rejects.toThrow("reserved");
+      await expect(kv.transaction([{ type: "DELETE", key }])).rejects.toThrow(
+        "reserved",
+      );
+      await expect(kv.batch([key])).rejects.toThrow("reserved");
+      expect(() => kv.history(key)).toThrow("reserved");
+      expect(
+        (await fetch(`${route("blue")  }/same`, { method: "DELETE" })).status,
+      ).toBe(200);
+      expect(await (await fetch(route("blue"))).json()).toEqual([]);
+      expect(await (await fetch(`${route("green")  }/same`)).json()).toEqual({
+        value: "2",
+      });
+      expect(seen).toHaveLength(1);
+    } finally {
+      sub.unsubscribe();
+    }
   });
 });

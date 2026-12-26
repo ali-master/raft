@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { publicKey, isPublicKey } from "./spaces";
 import { Observable } from "rxjs";
 import type { MessageEvent } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
@@ -35,6 +36,7 @@ export class KVStoreService {
     expected: string | number | null,
     value: string,
   ) {
+    publicKey(key);
     if (
       !key ||
       typeof value !== "string" ||
@@ -59,6 +61,7 @@ export class KVStoreService {
       keys.some((key) => !key || typeof key !== "string")
     )
       throw new BadRequestException("Expected 1 to 256 read keys");
+    keys.forEach(publicKey);
     const revision =
       changes === undefined
         ? this.stateMachine.getRevision()
@@ -76,6 +79,7 @@ export class KVStoreService {
       throw new BadRequestException(
         "Expected 1 to 256 distinct SET or DELETE operations",
       );
+    changes.forEach((item) => publicKey(item.key));
     const encrypted = changes.map(({ type, key, value }) =>
       type === "SET"
         ? { type, key, value: this.encryptionService.encrypt(value!) }
@@ -101,6 +105,7 @@ export class KVStoreService {
       changes.some((change) => change.type !== "SET")
     )
       throw new BadRequestException("Expected distinct lease writes");
+    changes.forEach((item) => publicKey(item.key));
     const id = randomUUID();
     const expiresAt = this.deadline(ttlMs);
     const items = changes.map(({ key, value }) => ({
@@ -158,6 +163,7 @@ export class KVStoreService {
     }
   }
   async setValue(key: string, value: string, ttlMs?: number): Promise<void> {
+    publicKey(key);
     if (ttlMs !== undefined) {
       const expiresAt = this.deadline(ttlMs);
       await this.stateMachine.transact(
@@ -180,17 +186,20 @@ export class KVStoreService {
   }
 
   async getValue(key: string): Promise<string | null> {
+    publicKey(key);
     const encryptedValue = await this.queryBus.execute(new GetValueQuery(key));
     if (!encryptedValue) return null;
     return this.encryptionService.decrypt(encryptedValue);
   }
 
   async deleteValue(key: string): Promise<void> {
+    publicKey(key);
     await this.commandBus.execute(new DeleteValueCommand(key));
     await this.eventBus.publish(new ValueDeletedEvent(key));
   }
 
   at(key: string, revision: number) {
+    publicKey(key);
     if (!Number.isSafeInteger(revision) || revision < 0)
       throw new BadRequestException("Invalid revision");
     if (revision > this.stateMachine.getRevision())
@@ -211,6 +220,7 @@ export class KVStoreService {
       key === ""
     )
       throw new BadRequestException("Choose a key or prefix");
+    if (key !== undefined) publicKey(key);
     return new Observable<MessageEvent>((subscriber) => {
       const subscription = this.stateMachine.events.subscribe({
         next: ({ revision, changes }) => {
@@ -222,9 +232,13 @@ export class KVStoreService {
             });
             return;
           }
-          const selected = changes.filter((item) =>
-            key !== undefined ? item.key === key : item.key.startsWith(prefix!),
-          );
+          const selected = changes
+            .filter((item) => isPublicKey(item.key))
+            .filter((item) =>
+              key !== undefined
+                ? item.key === key
+                : item.key.startsWith(prefix!),
+            );
           if (selected.length)
             subscriber.next({
               type: "change",
@@ -244,6 +258,7 @@ export class KVStoreService {
     });
   }
   history(key: string) {
+    publicKey(key);
     return {
       revision: this.stateMachine.getRevision(),
       versions: this.stateMachine.getVersions(key),
@@ -252,7 +267,8 @@ export class KVStoreService {
   async listKeys(prefix?: string): Promise<string[]> {
     if (prefix !== undefined && typeof prefix !== "string")
       throw new BadRequestException("Invalid key prefix");
-    const keys: string[] = await this.queryBus.execute(new ListKeysQuery());
+    const all: string[] = await this.queryBus.execute(new ListKeysQuery());
+    const keys = all.filter(isPublicKey);
     return prefix === undefined
       ? keys
       : keys.filter((key) => key.startsWith(prefix)).sort();
