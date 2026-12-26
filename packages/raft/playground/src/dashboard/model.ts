@@ -111,3 +111,18 @@ export function connectionPath(
 ) {
   return `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2 + (to.y - from.y) * 0.12} ${(from.y + to.y) / 2 - (to.x - from.x) * 0.12} ${to.x} ${to.y}`;
 }
+
+export function sampleHistory(history: DashboardState[], next: DashboardState) {
+  const last = history.at(-1);
+  if (!last || last.sessionId !== next.sessionId) return [next];
+  if (next.time - last.time < 1000 && next.status === last.status) return history;
+  return [...history.slice(-119), next];
+}
+
+export function inspectFrame(state: DashboardState, events: ObservatoryEvent[]) {
+  return {
+    state: { ...state, controls: false },
+    events: events.filter(event => event.id <= state.totalEvents),
+    packets: [],
+  };
+}

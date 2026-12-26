@@ -2,7 +2,7 @@ import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
 import { ClusterManager } from "../utils/cluster-manager";
-import { quorumFor, positions, describeEvent } from "./model";
+import { sampleHistory, quorumFor, positions, inspectFrame, describeEvent } from "./model";
 import type { DashboardNode } from "./model";
 import { DashboardMetrics } from "./metrics";
 
@@ -324,3 +324,21 @@ test("an observation-only showcase delivers its final SSE state before exiting",
     if (child.exitCode === null) child.kill();
   }
 }, 15000);
+
+test("time travel samples bounded session frames and isolates history from later events", () => {
+  const dash = new PlaygroundDashboard(new ClusterManager("frames"), "frames");
+  const baseline = {...dash.snapshot(), time: 0, controls: true, totalEvents: 1};
+  let frames = sampleHistory([], baseline);
+  expect(sampleHistory(frames, {...baseline, time: 999})).toBe(frames);
+  for (let time = 1000; time <= 130000; time += 1000)
+    frames = sampleHistory(frames, {...baseline, time});
+  expect(frames).toHaveLength(120);
+  const journal = new EventJournal();
+  const first = journal.publish("node_started", "a");
+  journal.publish("node_stopped", "a");
+  const view = inspectFrame(frames[0]!, journal.history);
+  expect(view.events).toEqual([first]);
+  expect(view.state.controls).toBe(false);
+  expect(baseline.controls).toBe(true);
+  expect(sampleHistory(frames, {...baseline, sessionId: crypto.randomUUID()})).toHaveLength(1);
+});

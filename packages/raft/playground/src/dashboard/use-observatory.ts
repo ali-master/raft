@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
-import { isHeartbeat } from "./model";
+import { sampleHistory, isHeartbeat } from "./model";
 
 export function useObservatory() {
+  const [history, setHistory] = useState<DashboardState[]>([]);
   const [state, setState] = useState<DashboardState | null>(null);
   const [events, setEvents] = useState<ObservatoryEvent[]>([]);
   const [packets, setPackets] = useState<ObservatoryEvent[]>([]);
@@ -30,6 +31,7 @@ export function useObservatory() {
         setPackets([]);
         setOmitted(0);
       }
+      setHistory(previous => sampleHistory(previous, next));
       setState(next);
       setConnected(true);
       setPackets((previous) =>
@@ -74,5 +76,5 @@ export function useObservatory() {
     };
   }, []);
 
-  return { state, events, packets, connected, omitted, reducedMotion };
+  return { history, state, events, packets, connected, omitted, reducedMotion };
 }

@@ -1,3 +1,4 @@
+import { quorumFor, isHeartbeat, inspectFrame, eventFamily, describeEvent  } from "./model";
 import { useState, useEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,7 +56,6 @@ import {
 } from "./components/ui/dialog";
 import { useObservatory } from "./use-observatory";
 import { Topology } from "./topology";
-import { quorumFor, isHeartbeat, eventFamily, describeEvent } from "./model";
 import type { EventFamily, DashboardNode } from "./model";
 import type { ObservatoryEvent } from "./journal";
 import { cn } from "./lib/utils";
@@ -246,8 +246,12 @@ function Replication({
 }
 
 function App() {
-  const { state, events, packets, connected, omitted, reducedMotion } =
-    useObservatory();
+  const live = useObservatory();
+  const { connected, omitted, reducedMotion } = live;
+  const [cursor, setCursor] = useState<{frames: typeof live.history; events: ObservatoryEvent[]; index: number} | null>(null);
+  const review = cursor && cursor.frames[0]?.sessionId === live.state?.sessionId ? cursor : null;
+  const frames = review?.frames ?? live.history;
+  const {state, events, packets} = review ? inspectFrame(review.frames[review.index]!, review.events) : live;
   const [selected, setSelected] = useState("");
   const [tab, setTab] = useState("activity");
   const [frozen, setFrozen] = useState<ObservatoryEvent[] | null>(null);
@@ -265,7 +269,7 @@ function App() {
   const selectedNode =
     nodes.find((node) => node.id === selected) ?? quorum.leader ?? nodes[0];
   const controls = !!state?.controls;
-  const disabled = !connected || !state?.ready || !!pending || !!state?.busy;
+  const disabled = !!review || !connected || !state?.ready || !!pending || !!state?.busy;
   const term = Math.max(0, ...nodes.map((node) => node.term));
   const commitIndex =
     quorum.leader?.commitIndex ??
@@ -281,7 +285,7 @@ function App() {
     state?.status === "error"
       ? events.find((event) => event.type === "error")
       : undefined;
-  const sessionLabel =
+  const sessionLabel = review ? "Historical view" :
     state?.status === "complete"
       ? "Session complete"
       : state?.status === "error"
@@ -299,6 +303,7 @@ function App() {
   useEffect(() => {
     setFrozen(null);
     setDetail(null);
+    setCursor(null);
     setSelected("");
     setNotice(null);
     setCommandTarget("followers");
@@ -343,7 +348,7 @@ function App() {
 
   const select = (id: string) => setSelected(id);
   const onAction = (name: string, nodeId?: string) => {
-    void action(name, nodeId);
+    if (controls && !disabled) void action(name, nodeId);
   };
 
   return (
@@ -509,6 +514,23 @@ function App() {
             </Badge>
           )}
         </section>
+
+        {state && <div className="mb-5 flex flex-wrap items-center gap-4 rounded-xl border p-4 text-xs">
+          <label htmlFor="history">Time travel</label>
+          <input id="history" className="min-w-32 flex-1 accent-primary" type="range" min={0} max={frames.length}
+            value={review?.index ?? frames.length} disabled={pending !== "" || !frames.length}
+            aria-valuetext={review ? new Date(state.time).toLocaleTimeString() : "Live"}
+            onChange={event => {
+              const index = event.target.valueAsNumber;
+              setFrozen(null);
+              setDetail(null);
+              setCursor(index === frames.length ? null : {frames, events: review?.events ?? live.events, index});
+            }} />
+          <span className="mono">{new Date(state.time).toLocaleTimeString()}</span>
+          <Button size="sm" disabled={!review} onClick={() => {setFrozen(null); setDetail(null); setCursor(null);}}>
+            {review ? "Return to live" : "Latest"}
+          </Button>
+        </div>}
 
         {(notice ||
           startupError ||
