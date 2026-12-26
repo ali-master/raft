@@ -65,11 +65,14 @@ export class KVSpaces {
 @ApiTags("Namespaces")
 @Controller("namespaces/:namespace/keys")
 export class NamespaceController {
+  protected prefix(name: string) {
+    return spacePrefix("namespace", name);
+  }
   constructor(private readonly spaces: KVSpaces) {}
   @Get()
   @ApiResponse({ status: 200, type: [String] })
   list(@Param("namespace") name: string) {
-    return this.spaces.list(spacePrefix("namespace", name));
+    return this.spaces.list(this.prefix(name));
   }
   @Get(":key")
   @ApiResponse({
@@ -81,7 +84,7 @@ export class NamespaceController {
     },
   })
   get(@Param("namespace") name: string, @Param("key") key: string) {
-    return this.spaces.get(spacePrefix("namespace", name), key);
+    return this.spaces.get(this.prefix(name), key);
   }
   @Post(":key")
   @ApiResponse({
@@ -100,7 +103,7 @@ export class NamespaceController {
     @Param("key") key: string,
     @Body() body: SpaceValue,
   ) {
-    return this.spaces.change(spacePrefix("namespace", name), key, body.value);
+    return this.spaces.change(this.prefix(name), key, body.value);
   }
   @Delete(":key")
   @ApiResponse({
@@ -115,6 +118,6 @@ export class NamespaceController {
     },
   })
   remove(@Param("namespace") name: string, @Param("key") key: string) {
-    return this.spaces.change(spacePrefix("namespace", name), key, null);
+    return this.spaces.change(this.prefix(name), key, null);
   }
 }

@@ -87,3 +87,11 @@ Use `/namespaces/{namespace}/keys` to list names and append `/{key}` to read, wr
 Before upgrading, check for legacy keys starting with a NUL character followed by `raft:`. This prefix is now reserved for internal collections. Move conflicting user keys before rollout. Public KV operations reject reserved keys and hide them from list and watch results. The global revision may still advance. Namespaces provide logical separation. Restrict HTTP access separately when data is private.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for conflicting names, deletion, invalid namespaces, public history, watch and batch isolation.
+
+## Multi-tenancy
+
+Use the namespace routes under `/tenants/{namespace}/keys` for tenant-specific access. Configure the same `KV_TENANT_ACCESS` JSON array on every server through secret management. Each entry has a nonempty `subject`, a `tenant` matching the path namespace, a `role` of `reader` or `writer`, and a distinct random bearer `token` of 32 to 512 non-whitespace characters. Restart after changing grants. Invalid or duplicate entries reject startup. Without grants all tenant requests are denied.
+
+Send `Authorization: Bearer <token>` over a protected connection. A writer can read, write and delete within its tenant. A reader can list and read. Unknown credentials return 401 and the wrong tenant or role returns 403. Tenant data is separated from public namespaces with the same name. The guard applies only to tenant routes. Keep administrative RPC, storage and other internal interfaces inaccessible to tenants. Shared infrastructure and revision counters remain visible to operators.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for access failures, same-key isolation and successful authenticated requests.

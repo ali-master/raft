@@ -45,6 +45,26 @@ describe("KV data isolation and HTTP contract", () => {
               REDIS_HOST: container.getHost(),
               REDIS_PORT: container.getMappedPort(6379),
               RAFT_NODE_ID: "kv-audit",
+              KV_TENANT_ACCESS: JSON.stringify([
+                {
+                  tenant: "north",
+                  subject: "user1",
+                  role: "writer",
+                  token: "w".repeat(32),
+                },
+                {
+                  tenant: "north",
+                  subject: "user2",
+                  role: "reader",
+                  token: "r".repeat(32),
+                },
+                {
+                  tenant: "south",
+                  subject: "user3",
+                  role: "writer",
+                  token: "s".repeat(32),
+                },
+              ]),
               RAFT_CLUSTER_ID: dataDir,
               RAFT_DATA_DIR: dataDir,
               ENCRYPTION_KEY: "audit-only-key-not-for-production",
@@ -658,9 +678,9 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("isolates named key spaces from each other and public operations", async () => {
-    const route = (name: string) => `${baseUrl  }/namespaces/${  name  }/keys`;
+    const route = (name: string) => `${baseUrl}/namespaces/${name}/keys`;
     const write = (name: string, value: string) =>
-      fetch(`${route(name)  }/same`, {
+      fetch(`${route(name)}/same`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value }),
@@ -671,14 +691,14 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       expect((await write("blue", "1")).status).toBe(201);
       expect((await write("green", "2")).status).toBe(201);
       expect((await write("bad:name", "x")).status).toBe(400);
-      expect(await (await fetch(`${route("blue")  }/same`)).json()).toEqual({
+      expect(await (await fetch(`${route("blue")}/same`)).json()).toEqual({
         value: "1",
       });
       expect(await (await fetch(route("green"))).json()).toEqual(["same"]);
       expect(
         (await kv.listKeys()).some((key) => key.includes("namespace:blue")),
       ).toBe(false);
-      const key = `${String.fromCharCode(0)  }raft:namespace:blue:same`;
+      const key = `${String.fromCharCode(0)}raft:namespace:blue:same`;
       await expect(kv.getValue(key)).rejects.toThrow("reserved");
       await expect(kv.transaction([{ type: "DELETE", key }])).rejects.toThrow(
         "reserved",
@@ -686,15 +706,39 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       await expect(kv.batch([key])).rejects.toThrow("reserved");
       expect(() => kv.history(key)).toThrow("reserved");
       expect(
-        (await fetch(`${route("blue")  }/same`, { method: "DELETE" })).status,
+        (await fetch(`${route("blue")}/same`, { method: "DELETE" })).status,
       ).toBe(200);
       expect(await (await fetch(route("blue"))).json()).toEqual([]);
-      expect(await (await fetch(`${route("green")  }/same`)).json()).toEqual({
+      expect(await (await fetch(`${route("green")}/same`)).json()).toEqual({
         value: "2",
       });
       expect(seen).toHaveLength(1);
     } finally {
       sub.unsubscribe();
     }
+  });
+
+  it("binds tenant reads and writes to authenticated identities", async () => {
+    const call = (tenant: string, token: string, method = "GET") =>
+      fetch(`${baseUrl  }/tenants/${  tenant  }/keys/config`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${  token.repeat(32)}`,
+        },
+        body: method === "POST" ? JSON.stringify({ value: tenant }) : undefined,
+      });
+    expect((await call("north", "")).status).toBe(401);
+    expect((await call("north", "x")).status).toBe(401);
+    expect((await call("south", "w")).status).toBe(403);
+    expect((await call("north", "r", "POST")).status).toBe(403);
+    expect((await call("north", "w", "POST")).status).toBe(201);
+    expect((await call("south", "s", "POST")).status).toBe(201);
+    expect(await (await call("north", "r")).json()).toEqual({ value: "north" });
+    expect(await (await call("south", "s")).json()).toEqual({ value: "south" });
+    expect(
+      await (await fetch(`${baseUrl  }/namespaces/north/keys/config`)).json(),
+    ).toEqual({ value: null });
+    expect(await kv.getValue("config")).toBeNull();
   });
 });
