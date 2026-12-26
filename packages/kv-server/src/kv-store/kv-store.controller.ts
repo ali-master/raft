@@ -1,4 +1,12 @@
-import { Post, Param, Get, Delete, Controller, Body } from "@nestjs/common";
+import {
+  Post,
+  ParseIntPipe,
+  Param,
+  Get,
+  Delete,
+  Controller,
+  Body,
+} from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiOperation, ApiBody } from "@nestjs/swagger";
 import { KVStoreService } from "./kv-store.service";
 
@@ -33,6 +41,28 @@ export class KVStoreController {
     await this.kvStoreService.setValue(key, body.value);
   }
 
+  @Get(":key/at/:revision")
+  @ApiOperation({ summary: "Read a value at an applied KV revision" })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["revision", "modified", "value"],
+      properties: {
+        revision: { type: "integer", minimum: 0 },
+        modified: { type: "integer", nullable: true },
+        value: { type: "string", nullable: true },
+      },
+    },
+  })
+  @ApiResponse({ status: 409, description: "Revision not yet applied" })
+  @ApiResponse({ status: 400, description: "Invalid revision" })
+  at(
+    @Param("key") key: string,
+    @Param("revision", ParseIntPipe) revision: number,
+  ) {
+    return this.kvStoreService.at(key, revision);
+  }
   @Get(":key/history")
   @ApiOperation({ summary: "List applied key revisions and deletion markers" })
   @ApiResponse({

@@ -363,7 +363,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("reports ordered HTTP history without returning sensitive values", async () => {
-    const url = `${baseUrl  }/kv/history-test/history`;
+    const url = `${baseUrl}/kv/history-test/history`;
     expect((await (await fetch(url)).json()).versions).toEqual([]);
     await kv.setValue("history-test", "private-value");
     await kv.deleteValue("history-test");
@@ -377,5 +377,35 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     ]);
     expect(JSON.stringify(data)).not.toContain("private-value");
     expect(document.paths["/kv/{key}/history"]?.get).toBeDefined();
+  });
+
+  it("distinguishes historical absence, empty values, deletions and future reads", async () => {
+    const key = "historical";
+    const read = (revision: number | string) =>
+      fetch(`${baseUrl  }/kv/${  key  }/at/${  revision}`);
+    const before = kv.history(key).revision;
+    await kv.setValue(key, "");
+    await kv.setValue("unrelated", "x");
+    await kv.deleteValue(key);
+    await kv.setValue(key, "دوباره");
+    expect(await (await read(before)).json()).toEqual({
+      revision: before,
+      modified: null,
+      value: null,
+    });
+    expect(await (await read(before + 2)).json()).toEqual({
+      revision: before + 2,
+      modified: before + 1,
+      value: "",
+    });
+    expect(await (await read(before + 3)).json()).toEqual({
+      revision: before + 3,
+      modified: before + 3,
+      value: null,
+    });
+    expect((await (await read(before + 4)).json()).value).toBe("دوباره");
+    expect((await read(before + 5)).status).toBe(409);
+    for (const bad of ["bad", -1, "1.2", "100000000000000000000"])
+      expect((await read(bad)).status).toBe(400);
   });
 });

@@ -81,6 +81,28 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   getRevision() {
     return this.revision;
   }
+  at(key: string, revision: number) {
+    if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      revision > this.revision
+    )
+      throw new RangeError("Revision outside applied history");
+    const entries = this.history.get(key) ?? [];
+    let low = 0;
+      let high = entries.length;
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      if (entries[mid]!.revision <= revision) low = mid + 1;
+      else high = mid;
+    }
+    const entry = entries[low - 1];
+    return {
+      revision,
+      modified: entry?.revision ?? null,
+      value: entry?.value ? this.encryptionService.decrypt(entry.value) : null,
+    };
+  }
   getVersions(key: string) {
     return (this.history.get(key) ?? []).map(({ revision, value }) => ({
       revision,

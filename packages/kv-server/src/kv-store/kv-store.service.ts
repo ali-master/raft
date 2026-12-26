@@ -1,4 +1,8 @@
-import { Injectable } from "@nestjs/common";
+import {
+  Injectable,
+  ConflictException,
+  BadRequestException,
+} from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
 import { KVStateMachine } from "./kv-state-machine";
 import { EncryptionService } from "../encryption/encryption.service";
@@ -36,6 +40,20 @@ export class KVStoreService {
     await this.eventBus.publish(new ValueDeletedEvent(key));
   }
 
+  at(key: string, revision: number) {
+    if (!Number.isSafeInteger(revision) || revision < 0)
+      throw new BadRequestException("Invalid revision");
+    if (revision > this.stateMachine.getRevision())
+      throw new ConflictException("Revision not yet applied");
+    const record = this.stateMachine.at(key, revision);
+    return {
+      ...record,
+      value:
+        record.value === null
+          ? null
+          : this.encryptionService.decrypt(record.value),
+    };
+  }
   history(key: string) {
     return {
       revision: this.stateMachine.getRevision(),

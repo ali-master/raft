@@ -13,3 +13,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 Use `GET /kv/{key}/history` for the serving node's local KV revision and ordered changes to a key. For example, `{"revision":7,"versions":[{"revision":2,"deleted":false},{"revision":6,"deleted":true}]}` means the key was last removed at revision six. A never-written key has an empty list. No value contents are returned. The local view may lag the leader. URL-encode the key and regenerate the SDK from the updated OpenAPI document.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to validate HTTP history and compile the generated SDK.
+
+## Historical reads
+
+Use `GET /kv/{key}/at/{revision}` to read the last value applied at or before a KV revision. The response includes the requested `revision`, the matching change's `modified` revision and the decrypted `value`. A null modified revision indicates no retained change. A non-null modified revision with a null value indicates deletion. Empty strings remain distinct. Access to this endpoint includes old values after deletion.
+
+The API returns HTTP 400 for invalid revisions and HTTP 409 for a revision beyond the local applied view. Retry on an up-to-date replica. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify the historical HTTP and SDK contract.
