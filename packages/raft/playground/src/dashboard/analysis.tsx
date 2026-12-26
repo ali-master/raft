@@ -84,212 +84,234 @@ export function Analysis({
   events: ObservatoryEvent[];
 }) {
   const issues = safetyIssues(state.nodes, events);
+  const [expanded, setExpanded] = useState(false);
   return (
     <section
       aria-label="Cluster analysis"
       className="mb-5 divide-y rounded-xl border px-4 text-xs"
     >
-      {issues.length ? (
-        <ul role="alert" className="py-4 text-destructive">
-          {issues.map((issue) => (
-            <li key={issue}>{issue}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="py-4 text-muted-foreground">
-          Safety checks ·{" "}
-          {state.nodes.length
-            ? "No violations observed in retained data"
-            : "Waiting for nodes"}
-        </p>
-      )}
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Election replay
-        </summary>
-        <div className="pt-4">
-          <ElectionReplay events={events} />
-        </div>
-      </details>
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">Log comparison</summary>
-        <div className="pt-4">
-          <div className="overflow-auto max-h-80">
-            <table className="w-full text-left mono whitespace-nowrap">
-              <thead>
-                <tr>
-                  <th>Index</th>
-                  {state.nodes.map((n) => (
-                    <th key={n.id}>{n.id}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {logDiff(state.nodes).map((row) => (
-                  <tr
-                    key={row.index}
-                    className={row.conflict ? "text-destructive" : ""}
-                  >
-                    <th>
-                      #{row.index} {row.conflict && "Differs"}
-                    </th>
-                    {row.cells.map((cell, i) => (
-                      <td key={state.nodes[i].id} className="py-2 pr-4">
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-muted-foreground">
-            Last 16 entries per node · term, command type and payload variant at
-            each index
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Hide analysis" : "Explore cluster"}{" "}
+          {expanded ? "−" : "+"}
+        </Button>
+        {issues.length ? (
+          <ul role="alert" className="py-4 text-destructive">
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-4 text-muted-foreground">
+            Safety checks ·{" "}
+            {state.nodes.length
+              ? "No violations observed in retained data"
+              : "Waiting for nodes"}
           </p>
-        </div>
-      </details>
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">Voting quorum</summary>
-        <div className="pt-4">
-          {quorumFor(state.nodes, state.blockedLinks).groups.map((group) => (
-            <div key={group.name} className="mb-3 space-y-2">
-              <p>
-                {group.name} · reachable {group.available} / {group.total} ·
-                requires more than {group.total / 2}
+        )}
+      </div>
+      {expanded && (
+        <div className="divide-y">
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Election replay
+            </summary>
+            <div className="pt-4">
+              <ElectionReplay events={events} />
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Log comparison
+            </summary>
+            <div className="pt-4">
+              <div className="overflow-auto max-h-80">
+                <table className="w-full text-left mono whitespace-nowrap">
+                  <thead>
+                    <tr>
+                      <th>Index</th>
+                      {state.nodes.map((n) => (
+                        <th key={n.id}>{n.id}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logDiff(state.nodes).map((row) => (
+                      <tr
+                        key={row.index}
+                        className={row.conflict ? "text-destructive" : ""}
+                      >
+                        <th>
+                          #{row.index} {row.conflict && "Differs"}
+                        </th>
+                        {row.cells.map((cell, i) => (
+                          <td key={state.nodes[i].id} className="py-2 pr-4">
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-muted-foreground">
+                Last 16 entries per node · term, command type and payload
+                variant at each index
               </p>
-              <div className="flex flex-wrap gap-2">
-                {group.voters.map((v) => (
-                  <span
-                    key={v.id}
-                    className={
-                      v.reachable
-                        ? "rounded bg-primary/10 p-2 text-primary"
-                        : "rounded bg-muted p-2"
-                    }
-                  >
-                    {v.id} × {v.weight} ·{" "}
-                    {v.reachable ? "reachable" : "unavailable"}
-                  </span>
-                ))}
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Voting quorum
+            </summary>
+            <div className="pt-4">
+              {quorumFor(state.nodes, state.blockedLinks).groups.map(
+                (group) => (
+                  <div key={group.name} className="mb-3 space-y-2">
+                    <p>
+                      {group.name} · reachable {group.available} / {group.total}{" "}
+                      · requires more than {group.total / 2}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {group.voters.map((v) => (
+                        <span
+                          key={v.id}
+                          className={
+                            v.reachable
+                              ? "rounded bg-primary/10 p-2 text-primary"
+                              : "rounded bg-muted p-2"
+                          }
+                        >
+                          {v.id} × {v.weight} ·{" "}
+                          {v.reachable ? "reachable" : "unavailable"}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ),
+              )}
+              <p className="text-muted-foreground">
+                Estimated connectivity from the leader. Observed replies in each
+                candidate's current term appear below.
+              </p>
+              {state.nodes.map((n) => {
+                const votes = voteResponses(events, n);
+                return (
+                  votes && (
+                    <p key={n.id}>
+                      {n.id} · T{n.term} · {votes}
+                    </p>
+                  )
+                );
+              })}
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Replication heatmap
+            </summary>
+            <div className="pt-4">
+              <p className="mb-3 text-muted-foreground">
+                Entries behind the highest running commit · 0 / 1–9 / 10+ · dash
+                means no sample
+              </p>
+              <div className="overflow-x-auto">
+                <table className="mono border-separate text-center">
+                  <thead>
+                    <tr>
+                      <th>Node</th>
+                      {state.metricsHistory.slice(-20).map((s) => (
+                        <th className="px-1 text-[10px]" key={s.time}>
+                          {new Date(s.time).toLocaleTimeString([], {
+                            minute: "2-digit",
+                            second: "2-digit",
+                          })}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.nodes.map((n) => (
+                      <tr key={n.id}>
+                        <th className="pr-3 whitespace-nowrap">{n.id}</th>
+                        {state.metricsHistory.slice(-20).map((s) => {
+                          const lag = s.nodes[n.id]?.lag;
+                          return (
+                            <td
+                              key={s.time}
+                              className={`rounded p-2 ${lagBand(lag)}`}
+                            >
+                              {lag ?? "—"}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-          ))}
-          <p className="text-muted-foreground">
-            Estimated connectivity from the leader. Observed replies in each
-            candidate's current term appear below.
-          </p>
-          {state.nodes.map((n) => {
-            const votes = voteResponses(events, n);
-            return (
-              votes && (
-                <p key={n.id}>
-                  {n.id} · T{n.term} · {votes}
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Snapshot explorer
+            </summary>
+            <div className="mt-4 space-y-3">
+              {state.controls && <SnapshotCheck />}
+              <p className="text-muted-foreground">
+                Retained creation events · application bytes
+              </p>
+              {snapshotRows(events).map((row) => (
+                <p key={row.id} className="mono">
+                  {row.nodeId} · T{row.term} · #{row.index} · {row.size} B{" "}
+                  {row.delta !== undefined && `(Δ ${row.delta} B)`}
                 </p>
-              )
-            );
-          })}
+              ))}
+            </div>
+          </details>
+          {state.controls && (
+            <details className="py-4">
+              <summary className="cursor-pointer font-medium">
+                WAL inspector
+              </summary>
+              <WalCheck />
+            </details>
+          )}
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Incident timeline
+            </summary>
+            <div className="pt-4">
+              <IncidentTimeline events={events} />
+            </div>
+          </details>
+          {state.controls && (
+            <details className="py-4">
+              <summary className="cursor-pointer font-medium">Clusters</summary>
+              <ClusterList />
+            </details>
+          )}
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Benchmark comparison
+            </summary>
+            <div className="pt-4">
+              <BenchmarkComparison />
+            </div>
+          </details>
+          <details className="py-4">
+            <summary className="cursor-pointer font-medium">
+              Seeded Raft simulator
+            </summary>
+            <Simulation />
+          </details>
         </div>
-      </details>
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Replication heatmap
-        </summary>
-        <div className="pt-4">
-          <p className="mb-3 text-muted-foreground">
-            Entries behind the highest running commit · 0 / 1–9 / 10+ · dash
-            means no sample
-          </p>
-          <div className="overflow-x-auto">
-            <table className="mono border-separate text-center">
-              <thead>
-                <tr>
-                  <th>Node</th>
-                  {state.metricsHistory.slice(-20).map((s) => (
-                    <th className="px-1 text-[10px]" key={s.time}>
-                      {new Date(s.time).toLocaleTimeString([], {
-                        minute: "2-digit",
-                        second: "2-digit",
-                      })}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {state.nodes.map((n) => (
-                  <tr key={n.id}>
-                    <th className="pr-3 whitespace-nowrap">{n.id}</th>
-                    {state.metricsHistory.slice(-20).map((s) => {
-                      const lag = s.nodes[n.id]?.lag;
-                      return (
-                        <td
-                          key={s.time}
-                          className={`rounded p-2 ${lagBand(lag)}`}
-                        >
-                          {lag ?? "—"}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </details>
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Snapshot explorer
-        </summary>
-        <div className="mt-4 space-y-3">
-          {state.controls && <SnapshotCheck />}
-          <p className="text-muted-foreground">
-            Retained creation events · application bytes
-          </p>
-          {snapshotRows(events).map((row) => (
-            <p key={row.id} className="mono">
-              {row.nodeId} · T{row.term} · #{row.index} · {row.size} B{" "}
-              {row.delta !== undefined && `(Δ ${row.delta} B)`}
-            </p>
-          ))}
-        </div>
-      </details>
-      {state.controls && (
-        <details className="py-4">
-          <summary className="cursor-pointer font-medium">
-            WAL inspector
-          </summary>
-          <WalCheck />
-        </details>
       )}
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Incident timeline
-        </summary>
-        <div className="pt-4">
-          <IncidentTimeline events={events} />
-        </div>
-      </details>
-      {state.controls && (
-        <details className="py-4">
-          <summary className="cursor-pointer font-medium">Clusters</summary>
-          <ClusterList />
-        </details>
-      )}
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Benchmark comparison
-        </summary>
-        <div className="pt-4">
-          <BenchmarkComparison />
-        </div>
-      </details>
-      <details className="py-4">
-        <summary className="cursor-pointer font-medium">
-          Seeded Raft simulator
-        </summary>
-        <Simulation />
-      </details>
     </section>
   );
 }

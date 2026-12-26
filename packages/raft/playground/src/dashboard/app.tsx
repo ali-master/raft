@@ -3,7 +3,8 @@ import {
   linkStatus,
   isHeartbeat,
   inspectFrame,
-  eventFamily, describeEvent 
+  eventFamily,
+  describeEvent,
 } from "./model";
 import { scenarios } from "./chaos";
 import { Analysis } from "./analysis";
@@ -774,7 +775,7 @@ function App() {
                           const status = (from: string, to: string) =>
                             !n.running || !selectedNode.running
                               ? "Offline"
-                              : state.blockedLinks.includes(`${from  }->${  to}`)
+                              : state.blockedLinks.includes(`${from}->${to}`)
                                 ? "Blocked"
                                 : linkStatus(events, from, to, state.time);
                           return (

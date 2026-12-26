@@ -1,7 +1,8 @@
-
 # Phase 5 · Observatory
 
 Start a disposable Redis instance using the playground configuration, then run `bun run --cwd packages/raft/playground dashboard`. Open the loopback URL printed at startup. Use disposable clusters for fault injection. Run `bun run --cwd packages/raft/playground test` for the dashboard models, assets and HTTP boundaries, and `node_modules/.bin/tsc --noEmit -p packages/raft/playground` for the UI types.
+
+Choose **Explore cluster** for replay, inspectors, the incident timeline, cluster reports, benchmarks and simulation. The safety result stays visible with the section collapsed. **Chaos Studio** and the history slider are directly above it. Selecting a different time frame resets open analysis panels to avoid mixing their results.
 
 ## Time travel
 
@@ -165,3 +166,9 @@ Run `bun run --cwd packages/raft/playground test`. The sweep covers 2,000 scenar
 [Raft.tla](../formal/Raft.tla) models nondeterministic campaigns, votes, elections, replication and commits. [Raft.cfg](../formal/Raft.cfg) bounds the search to three voters, two terms, one log slot and a quorum of two. TLC checks type safety, election safety, committed-value agreement and the presence of committed entries on later active leaders. The model abstracts acknowledgements as current votes or matching copies. It excludes message queues, liveness, dynamic membership, multiple slots, persistence and implementation-level behavior.
 
 Use Java and a trusted [TLA+ tools release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). Run `TLA_JAR=/absolute/path/to/tla2tools.jar ./formal/check.sh`. With v1.7.4 TLC explored 2,247 distinct states without violating the invariants. The script also requires TLC to reject a negative control with quorum one. These results apply to the bounded model only.
+
+## Phase verification
+
+Run the [workspace checks](phase-2.md#phase-verification), SDK tests, Docker command tests, Grafana tests, alert fixtures and formal checks above. The checkpoint passed builds, lint, type checks and 521 tests across core (287), Nest (82), Nest playground (31), KV (60), SDK (1), dashboard (43), live commands (15) and Grafana (2). The rule and model checks are additional.
+
+An isolated five-node Chromium smoke test checked historical control removal, live writes, opening analysis panels, WAL verification, the clusters list and simulator output. At 390 px the page had no horizontal overflow. A production telemetry backend, physical disk or network failure, real version upgrade and full benchmark workload were outside this validation.

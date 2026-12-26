@@ -67,9 +67,12 @@ The server uses **Bun.serve**, Web Streams, and SSE. **Bun.build** bundles React
 | `REDIS_HOST`, `REDIS_PORT`   | `localhost`, `6379`           | Redis connection; exported shell values apply to every scenario |
 | `REDIS_PASSWORD`, `REDIS_DB` | Unset, `0`                    | Optional authentication and logical database                    |
 | `RAFT_DASHBOARD_PORT`        | `3210`                        | Integer port; `0` asks Bun to select one                        |
+| `RAFT_DASHBOARD_PEERS`       | Empty                         | Up to twelve trusted loopback dashboard ports, comma-separated  |
 | `RAFT_DASHBOARD_OPEN`        | Browser opens                 | Set to `0` to suppress browser launch                           |
 | `RAFT_DASHBOARD`             | Automatic observation enabled | Set to `0` for headless terminal scenarios                      |
 | `CI`                         | Unset                         | Suppresses browser launch and automatic scenario observation    |
+
+See the [Observatory guide](../../../docs/phase-5.md) for time travel, Chaos Studio, cluster comparison, simulation and incident analysis.
 
 `RAFT_DASHBOARD=0` controls automatic observation of scenarios; use a scenario command rather than the explicit `dashboard` command for a headless run.
 

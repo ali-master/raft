@@ -217,6 +217,8 @@ describe("native Bun dashboard HTTP boundary", () => {
       result.text(),
     );
     expect(js).toContain("Consensus,");
+    expect(js).toContain("Explore cluster");
+    expect(js).toContain("Return to live");
     expect(js).not.toContain("node:http");
   });
 
