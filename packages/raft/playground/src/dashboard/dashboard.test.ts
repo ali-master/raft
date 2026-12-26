@@ -1,6 +1,7 @@
 import { voteResponses, snapshotRows, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, incidentTimeline, electionSteps, describeEvent, compareBenchmarks          } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { throughput } from "../showcases/performance-tests";
+import { simulate } from "./simulator";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -545,4 +546,22 @@ test("compares compatible benchmarks locally and rejects misleading inputs",()=>
 test("throughput excludes unsuccessful writes",()=>{
   expect(throughput(10,6,500)).toEqual({opsPerSec:12,failures:4});
   expect(throughput(10,0,0)).toEqual({opsPerSec:0,failures:10});
+});
+
+test("virtual elections replay deterministically and respect scheduling controls",()=>{
+ const input={seed:42,steps:120,maxDelay:2,loss:0,reverseTies:false};
+ const frames=simulate(input);
+ expect(simulate(input)).toEqual(frames);
+ expect(simulate({...input,reverseTies:true})).not.toEqual(frames);
+ expect(frames.at(-1)?.nodes.some(n=>n.commit>0)).toBe(true);
+ expect(simulate({...input,loss:100}).every(f=>f.nodes.every(n=>n.commit===0))).toBe(true);
+ expect(()=>simulate({...input,steps:501})).toThrow();
+});
+
+test("seeded fault sweep checks elections and committed prefixes across 2000 scenarios",()=>{
+ for(let seed=0;seed<2000;seed++) {
+   const options={seed,steps:100,maxDelay:1+seed%6,loss:seed%31,reverseTies:seed%2===0};
+   const result=simulate(options).at(-1)!;
+   if(result.issues.length) throw new Error(JSON.stringify({options,issues:result.issues}));
+ }
 });

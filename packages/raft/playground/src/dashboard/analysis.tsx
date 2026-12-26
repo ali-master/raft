@@ -7,8 +7,10 @@ import {
   lagBand,
   incidentTimeline,
   electionSteps,
-  describeEvent, compareBenchmarks 
+  describeEvent,
+  compareBenchmarks,
 } from "./model";
+import { simulate } from "./simulator";
 import { useState } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
@@ -282,6 +284,12 @@ export function Analysis({
           <BenchmarkComparison />
         </div>
       </details>
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">
+          Seeded Raft simulator
+        </summary>
+        <Simulation />
+      </details>
     </section>
   );
 }
@@ -494,7 +502,7 @@ function BenchmarkComparison() {
                   <th className="py-2">{r.key}</th>
                   <td>{r.before.toFixed(2)}</td>
                   <td>{r.after.toFixed(2)}</td>
-                  <td>{r.change === null ? "—" : `${r.change.toFixed(1)  }%`}</td>
+                  <td>{r.change === null ? "—" : `${r.change.toFixed(1)}%`}</td>
                 </tr>
               ))}
             </tbody>
@@ -502,5 +510,88 @@ function BenchmarkComparison() {
         </div>
       )}
     </form>
+  );
+}
+
+function Simulation() {
+  const [frames, setFrames] = useState<ReturnType<typeof simulate>>([]);
+  const [index, select] = useState(0);
+  const frame = frames[index];
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="text-muted-foreground">
+        Isolated three-voter model · virtual ticks · no live changes
+      </p>
+      <form
+        className="flex flex-wrap gap-3 items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          setFrames(
+            simulate({
+              seed: Number(data.get("Seed")),
+              steps: Number(data.get("Ticks")),
+              maxDelay: Number(data.get("Max delay")),
+              loss: Number(data.get("Loss %")),
+              reverseTies: data.has("reverse"),
+            }),
+          );
+          select(0);
+        }}
+      >
+        {(
+          [
+            ["Seed", 0, 4294967295, 42],
+            ["Ticks", 1, 500, 120],
+            ["Max delay", 1, 30, 3],
+            ["Loss %", 0, 100, 10],
+          ] as const
+        ).map(([name, min, max, value]) => (
+          <label key={name}>
+            {name}
+            <input
+              className="block rounded border bg-background p-2 mt-1 w-28"
+              type="number"
+              name={name}
+              defaultValue={value}
+              min={min}
+              max={max}
+              required
+            />
+          </label>
+        ))}
+        <label>
+          <input name="reverse" type="checkbox" /> Reverse ties
+        </label>
+        <Button size="sm">Run model</Button>
+      </form>
+      {frame && (
+        <>
+          <label className="flex gap-4">
+            Tick {frame.time} / {frames.length}
+            <input
+              aria-label="Simulation tick"
+              className="flex-1 accent-primary"
+              type="range"
+              min={0}
+              max={frames.length - 1}
+              value={index}
+              onChange={(e) => select(e.target.valueAsNumber)}
+            />
+          </label>
+          <p>{frame.events.join(" · ") || "No delivery or transition"}</p>
+          {frame.nodes.map((n, id) => (
+            <p key={id} className="mono break-words">
+              Node {id} · {n.online ? n.role : "offline"}{" "}
+              {id === frame.isolated ? "(isolated)" : ""} · T{n.term} ·
+              committed #{n.commit} · [{n.log.join(", ")}]
+            </p>
+          ))}
+          <p role="status">
+            {frame.issues.join(", ") || "No violation through this tick"}
+          </p>
+        </>
+      )}
+    </div>
   );
 }
