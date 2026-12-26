@@ -263,7 +263,7 @@ Terms and indices are numbers; IDs are strings. `LogEntry<TCommand>` contains `t
 
 `RaftCommandType` values are `APPLICATION`, `CHANGE_CONFIG`, and `NO_OP`. `MessageType` identifies transport envelopes: `vote_request`, `vote_response`, `pre_vote_request`, `pre_vote_response`, `append_entries`, `append_entries_response`, `install_snapshot`, `install_snapshot_response`, and `timeout_now_request`. Their enum member names are uppercase versions of those strings.
 
-Do not expose protocol handlers as unauthenticated application endpoints. InstallSnapshot accepts contiguous chunks with a stable identity. The built-in sender currently transmits a single chunk.
+Do not expose protocol handlers as unauthenticated application endpoints. InstallSnapshot accepts contiguous chunks with a stable identity. The sender transmits a single chunk by default. Set `network.snapshotChunkBytes` on upgraded members to split large snapshots into acknowledged chunks.
 
 ## Configuration reference
 

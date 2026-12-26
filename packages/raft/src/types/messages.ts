@@ -45,6 +45,7 @@ export interface InstallSnapshotRequest {
 }
 
 export interface InstallSnapshotResponse {
+  nextOffset?: number;
   term: number;
 }
 

@@ -43,6 +43,7 @@ export interface NetworkConfig {
   batchSize?: number;
   maxPendingEntries?: number;
   pipelineDepth?: number;
+  snapshotChunkBytes?: number;
   requestTimeout: number;
   maxRetries: number;
   retryDelay: number;

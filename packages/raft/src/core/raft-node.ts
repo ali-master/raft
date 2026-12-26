@@ -215,6 +215,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       config.network.batchSize,
       config.network.maxPendingEntries,
       config.network.pipelineDepth,
+      config.network.snapshotChunkBytes,
       config.network.replicationTimeout,
     ]) {
       if (
@@ -1803,6 +1804,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
     }
 
+    const sendingTerm = this.currentTerm;
     const { lastIncludedIndex, lastIncludedTerm, filePath } =
       this.latestSnapshotMeta;
 
@@ -1817,38 +1819,50 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         { size: snapshotData.length },
       );
 
-      const request: InstallSnapshotRequest = {
-        term: this.currentTerm,
-        leaderId: this.config.nodeId,
-        lastIncludedIndex,
-        lastIncludedTerm,
-        offset: 0,
-        ...(configuration ? { configuration } : {}),
-        data: snapshotData,
-        done: true,
-      };
-
-      this.logger.info("Sending InstallSnapshot request to peer", {
-        peerId,
-        lastIncludedIndex,
-        lastIncludedTerm,
-        dataSize: snapshotData.length,
-      });
-      const started = performance.now();
-      const response = await this.network.sendInstallSnapshot(peerId, request);
-
-      if (response.term > this.currentTerm) {
-        await this.becomeFollower(response.term);
-        return;
-      }
-
-      if (
-        this.state !== RaftState.LEADER ||
-        this.currentTerm !== request.term ||
-        response.term !== request.term
-      )
-        return;
-      if (this.config.checkQuorum) this.contacts.set(peerId, started);
+      const chunkSize =
+        this.config.network.snapshotChunkBytes ??
+        Math.max(1, snapshotData.length);
+      let offset = 0;
+      do {
+        if (this.state !== RaftState.LEADER || this.currentTerm !== sendingTerm)
+          return;
+        const data = snapshotData.subarray(offset, offset + chunkSize);
+        const done = offset + data.length === snapshotData.length;
+        const request: InstallSnapshotRequest = {
+          term: sendingTerm,
+          leaderId: this.config.nodeId,
+          lastIncludedIndex,
+          lastIncludedTerm,
+          offset,
+          ...(configuration ? { configuration } : {}),
+          data,
+          done,
+        };
+        const started = performance.now();
+        const response = await this.network.sendInstallSnapshot(
+          peerId,
+          request,
+        );
+        if (response.term > this.currentTerm) {
+          await this.becomeFollower(response.term);
+          return;
+        }
+        if (
+          this.state !== RaftState.LEADER ||
+          this.currentTerm !== sendingTerm ||
+          response.term !== sendingTerm
+        )
+          return;
+        offset += data.length;
+        if (
+          (!done || response.nextOffset !== undefined) &&
+          response.nextOffset !== offset
+        )
+          throw new RaftReplicationException(
+            "Snapshot chunk was not acknowledged",
+          );
+        if (this.config.checkQuorum) this.contacts.set(peerId, started);
+      } while (offset < snapshotData.length);
       // If successful, update nextIndex and matchIndex for the follower
       this.nextIndex.set(peerId, lastIncludedIndex + 1);
       this.matchIndex.set(peerId, lastIncludedIndex);
@@ -1992,7 +2006,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       request.lastIncludedIndex <= this.lastApplied ||
       request.lastIncludedIndex < this.commitIndex
     )
-      return { term: this.currentTerm };
+      return {
+        term: this.currentTerm,
+        nextOffset: request.offset + request.data.length,
+      };
     const snapshotData = await this.receiveSnapshotChunk(request);
     if (snapshotData && request.term === this.currentTerm) {
       try {
@@ -2070,7 +2087,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
     }
 
-    return { term: this.currentTerm };
+    return {
+      term: this.currentTerm,
+      nextOffset: request.offset + request.data.length,
+    };
   }
 
   private async loadLatestSnapshotFromDisk(): Promise<void> {

@@ -501,7 +501,7 @@ describe("Raft specification and durable state", () => {
     };
     const last = { ...first, offset: 3, data: Buffer.from("8]"), done: true };
     await expect(node.handleInstallSnapshot(last)).rejects.toThrow("offset");
-    await node.handleInstallSnapshot(first);
+    expect((await node.handleInstallSnapshot(first)).nextOffset).toBe(3);
     expect(state.values).toEqual([]);
     expect(node.getCommitIndex()).toBe(0);
     for (const invalid of [

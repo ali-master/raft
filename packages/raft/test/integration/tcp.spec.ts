@@ -19,7 +19,7 @@ it("runs a three-node TCP cluster using per-node SQLite and no Redis connections
     ids.map((id) => [id, { host: "127.0.0.1", port: 0 }]),
   );
   const dbs = ids.map(
-    (id) => new Database(join(root, `${id  }.sqlite`), { create: true }),
+    (id) => new Database(join(root, `${id}.sqlite`), { create: true }),
   );
   const transports = ids.map((id) => new TcpTransport(id, endpoints));
   const values = ["", "", ""];
@@ -33,6 +33,7 @@ it("runs a three-node TCP cluster using per-node SQLite and no Redis connections
       storage: new SQLiteStorage(dbs[i]!),
       redis: { host: "127.0.0.1", port: 1 },
     });
+    config.network.snapshotChunkBytes = 32768;
     config.persistence = {
       ...config.persistence,
       walEnabled: false,
@@ -63,10 +64,18 @@ it("runs a three-node TCP cluster using per-node SQLite and no Redis connections
     await nodes[2]!.stop();
     await leader.appendLog("x".repeat(90000));
     await leader.createSnapshot();
+    const receive = vi.spyOn(nodes[2]!, "handleInstallSnapshot");
     await nodes[2]!.start();
     await vi.waitFor(() => expect(values[2]?.length).toBe(90004), {
       timeout: 5000,
     });
+    expect(
+      receive.mock.calls.map(([r]) => [r.offset, r.data.length, r.done]),
+    ).toEqual([
+      [0, 32768, false],
+      [32768, 32768, false],
+      [65536, 24472, true],
+    ]);
     expect(await leader.read(() => values[0])).toBe(values[2]);
     expect(nodes.every((n) => n.storage.status === "wait")).toBe(true);
   } finally {

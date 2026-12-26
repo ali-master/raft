@@ -81,3 +81,9 @@ Run one instance for each ID with its own state machine and files. The transport
 Use trusted, isolated test networks only. This transport is plaintext. Configured IDs are routing checks and cannot authenticate a sender. Do not expose these listeners publicly. Switching to TCP removes the Redis service requirement when a separate storage adapter is configured.
 
 Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts`. Three real loopback listeners and three SQLite files exercise election, Unicode, offline snapshot catch-up, a multi-packet transfer, quorum reads, size limits, cancellation and shutdown. Redis clients stay unconnected. The shared Vitest fixture itself still uses Docker.
+
+## Chunked snapshot transfer
+
+Set `network.snapshotChunkBytes` to a positive integer on the sending node. Omit it for single-buffer compatibility. Upgrade receiving members first. Every intermediate reply must confirm the expected next byte offset. The leader checks role and term between pieces and advances replication only after the final acknowledgement. Keep the TCP frame limit above the base64-encoded chunk plus metadata. Both endpoints still need memory for a complete application snapshot.
+
+Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/snapshot.spec.ts test/integration/spec-compliance.spec.ts`. The real TCP test transfers 90,008 bytes across three chunks and checks exact offsets, lengths, final markers and the restored Unicode value.
