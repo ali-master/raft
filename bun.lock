@@ -45,6 +45,13 @@
       "name": "@usex/raft-testing",
       "version": "0.0.0",
     },
+    "ecosystem/transport-grpc": {
+      "name": "@usex/raft-transport-grpc",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
     "ecosystem/transport-tcp": {
       "name": "@usex/raft-transport-tcp",
       "version": "0.0.0",
@@ -1533,6 +1540,8 @@
     "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:ecosystem/storage-sqlite"],
 
     "@usex/raft-testing": ["@usex/raft-testing@workspace:ecosystem/testing"],
+
+    "@usex/raft-transport-grpc": ["@usex/raft-transport-grpc@workspace:ecosystem/transport-grpc"],
 
     "@usex/raft-transport-tcp": ["@usex/raft-transport-tcp@workspace:ecosystem/transport-tcp"],
 

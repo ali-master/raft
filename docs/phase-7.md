@@ -26,3 +26,7 @@ Use `import { sqlite } from "@usex/raft-storage-sqlite"` and pass `const storage
 ## @usex/raft-transport-tcp
 
 Import `TcpTransport` and construct `new TcpTransport("a", { a: { host: "127.0.0.1", port: 7001 }, b: { host: "127.0.0.1", port: 7002 } })`. Set it as `transport` in the matching node configuration. Use the same codec and size limit at each endpoint. The package exports the core codecs and TcpTls type. Use the [mutual TLS and identity options](phase-6.md) outside local tests. The package check exchanges a real vote on ephemeral loopback ports.
+
+## @usex/raft-transport-grpc
+
+Import `GrpcTransport` instead of TcpTransport for a gRPC cluster. Use the same ID and endpoint map format with dedicated ports. All members must agree on the transport. The package exports `grpcSchema` for the Protobuf frame, along with the same inner codecs. Supply matching gRPC channel and server credentials through the fifth constructor argument on external networks. The check starts two gRPC endpoints, exchanges a vote and closes both servers and clients.
