@@ -147,3 +147,25 @@ Configure `new GrpcTransport(id, endpoints, maxFrameBytes, codec, tls)` using th
 The exported `grpcSchema` defines unary `/raft.Transport/Exchange` with Protobuf `Frame { bytes data = 1; }` in both directions. The bytes contain the configured RPC encoding. Both sides must select the same codec. Cancellation propagates to the unary call. Never infer that a cancelled RPC had no effect.
 
 Run `bun run --cwd packages/raft test run test/integration/grpc.spec.ts` for loopback voting, invalid destinations, shutdown, restart and cancellation.
+
+## QUIC
+
+Create `const transport = new QuicTransport(id)` and pass it to the node. Use `transport.attach(peerId, connection)` on each side of an authenticated, dedicated QUIC session. The caller manages certificates, session creation, reconnect and disposal. The interface targets `@matrixai/quic` bidirectional streams. Attach only after checking peer identity. Replacing a session cancels pending streams. Call `detach(peerId)` on disconnect. Stopping the transport detaches all sessions, so reattach after restarting. One stream carries one encoded RPC in each direction, delimited by end of stream. Optional constructor arguments are the frame limit in bytes and the codec.
+
+Run `bun run --cwd packages/raft test run test/integration/quic.spec.ts` for concurrent streams and identity mismatch. The separate Node fixture uses a real loopback UDP session with a disposable server certificate. It assumes one local client and does not verify client certificates. Run from the repository root in a shell with OpenSSL and a platform supported by the native QUIC package.
+
+```sh
+bun run --cwd packages/raft build
+root="$PWD"
+(
+  work=$(mktemp -d)
+  cd "$work" || exit 1
+  echo '{"private":true}' >package.json
+  bun add --ignore-scripts @matrixai/quic@2.0.9
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -days 1 -keyout key.pem -out cert.pem
+  cp "$root/packages/raft/test/manual/quic.mjs" run.mjs
+  node run.mjs "$root/packages/raft/dist/index.mjs"
+)
+```
+
+Remove the temporary directory after the run. The native library is optional and is never imported by the core.
