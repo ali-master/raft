@@ -16,7 +16,13 @@ export class RaftConfigFactory {
       NODE_DEFAULTS.CLUSTER_ID,
     );
 
+    const raw = configService.get<string>("RAFT_VOTERS");
+    const peers = raw?.split(",").map(id=>id.trim());
+    if (peers && (!peers.includes(nodeId) || peers.some(id=>!id) || new Set(peers).size!==peers.length))
+      throw new Error("RAFT_VOTERS must include this node and distinct nonempty IDs");
+
     return {
+      ...(peers && {peers, admittedNodes:peers}),
       nodeId,
       clusterId,
       httpHost: configService.get<string>(
