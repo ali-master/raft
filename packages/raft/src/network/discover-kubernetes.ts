@@ -60,7 +60,7 @@ export async function discoverKubernetes(
     const page = await client.listNamespacedEndpointSlice({
       namespace,
       labelSelector: `kubernetes.io/service-name=${  service}`,
-      _continue: cursor,
+      ...(cursor ? { _continue: cursor } : {}),
     });
     for (const slice of page.items) {
       if (slice.addressType !== `IPv${  family}`) continue;

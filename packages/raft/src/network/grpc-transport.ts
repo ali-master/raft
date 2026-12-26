@@ -23,9 +23,9 @@ const path = "/raft.Transport/Exchange";
 const address = ({ host, port }: TcpEndpoint) =>
   `${host.includes(":") ? `[${  host  }]` : host  }:${  port}`;
 export class GrpcTransport implements RaftTransport {
-  private server?: Server;
+  private server: Server | undefined;
   private readonly clients = new Map<string, Client>();
-  private bound?: number;
+  private bound: number | undefined;
   get port() {
     return this.bound;
   }

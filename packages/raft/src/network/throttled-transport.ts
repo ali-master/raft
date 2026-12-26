@@ -6,7 +6,7 @@ import type {WireCodec} from "./wire";
 
 export class ThrottledTransport implements RaftTransport {
   private readonly queues = new Map<string, Promise<void>>();
-  private running?: AbortController;
+  private running: AbortController | undefined;
   constructor(
     private readonly inner: RaftTransport,
     private readonly bytesPerSecond: number,

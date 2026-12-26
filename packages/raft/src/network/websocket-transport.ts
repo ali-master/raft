@@ -17,7 +17,7 @@ import {
 import type {WireCodec} from "./wire";
 
 export class WebSocketTransport implements RaftTransport {
-  private server?: WebSocketServer;
+  private server: WebSocketServer | undefined;
   private readonly active = new Set<WebSocket>();
   constructor(
     private readonly id: string,

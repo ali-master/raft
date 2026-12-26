@@ -34,7 +34,7 @@ export class QuicTransport implements RaftTransport {
     { connection: QuicSession; handler: (event: Event) => void }
   >();
   private readonly active = new Map<Stream, string>();
-  private receiver?: RaftReceiver;
+  private receiver: RaftReceiver | undefined;
   constructor(
     private readonly id: string,
     private readonly limit = 16 * 1024 * 1024,
