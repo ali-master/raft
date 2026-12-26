@@ -52,3 +52,9 @@ Register on all nodes with matching names, time zones, synchronized clocks and e
 Install the same coordination state machine as for scheduling. On the leader use `await withLock(node, machine, "ledger", 30000, async (token, expiresAt) => writeIfNewer(token, expiresAt))`. The replicated permit uses the same `lock:` prefix as Nest. A contender fails immediately after the conflicting claim is applied. The callback receives a monotonic fencing token and an absolute Unix millisecond expiry.
 
 Persist and enforce the token at the protected resource. Work can outlive a TTL and a successful external effect may precede an expiry or release error. There is no implicit renewal, cancellation or retry. Keep clocks synchronized. The package check exercises contention, exception propagation, release and fencing.
+
+## @usex/raft-otel
+
+After initializing OpenTelemetry, call `const instruments = telemetry(clusterId, tracerProvider, meterProvider)`. The providers default to the global registrations. Supply `tracer: instruments.tracer` in the Raft configuration and call `const detach = instruments.observe(node)`. Invoke `detach()` before disposing the node. The host owns exporter configuration, flushing and SDK shutdown.
+
+The gauges raft.term, raft.commit.index and raft.apply.lag carry cluster and node IDs. Apply lag counts committed entries waiting to apply. The test collects a real SDK batch and confirms detaching stops sampling. An SDK can retain the final point. See [RPC trace propagation](phase-5.md) for the corresponding spans.
