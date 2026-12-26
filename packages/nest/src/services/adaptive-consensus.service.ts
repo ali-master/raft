@@ -104,12 +104,7 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
       try {
         algorithm.stop();
 
-        // Clean up monitoring timer
-        const timer = (algorithm as any)._monitoringTimer;
-        if (timer) {
-          clearInterval(timer);
-        }
-
+        algorithm.onCycle = undefined;
         this.logger.debug(`Stopped adaptive algorithm for node: ${nodeId}`);
       } catch (error) {
         this.logger.error(
@@ -382,13 +377,15 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
       // Calculate trend
       const dataPoints = recentHistory.map((h) => ({
         timestamp: h.timestamp,
-        performanceScore: Math.random(), // Would calculate from actual metrics
+        performanceScore: h.performanceScore,
         adaptationCount: stats.totalAdaptations,
       }));
 
       const firstScore = dataPoints[0].performanceScore;
       const lastScore = dataPoints[dataPoints.length - 1].performanceScore;
-      const changeRate = (lastScore - firstScore) / firstScore;
+      const changeRate = firstScore
+        ? (lastScore - firstScore) / firstScore
+        : lastScore;
 
       const trend: "improving" | "stable" | "degrading" =
         changeRate > 0.05
@@ -659,10 +656,8 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
     let previousParams = algorithm.getCurrentParameters();
     let previousPerformanceScore = 1.0;
 
-    // Set up periodic monitoring to detect parameter changes and emit events
-    const monitoringTimer = setInterval(() => {
+    algorithm.onCycle = (sample) => {
       const currentParams = algorithm.getCurrentParameters();
-      const stats = algorithm.getAdaptationStats();
 
       // Check if parameters have changed
       if (this.parametersChanged(previousParams, currentParams)) {
@@ -677,28 +672,12 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
         previousParams = { ...currentParams };
       }
 
-      // Emit cycle completed event with current metrics
-      const performanceScore = stats.averagePerformanceScore;
-      const adapted = stats.totalAdaptations > 0;
-
+      const { performanceScore } = sample;
       this.eventEmitter.emit("adaptive.cycle.completed", {
         nodeId,
-        performanceScore,
-        networkMetrics: {
-          averageLatency: Math.random() * 100 + 50,
-          packetLoss: Math.random() * 0.05,
-          throughput: Math.random() * 1000 + 500,
-          jitter: Math.random() * 20,
-        },
-        clusterMetrics: {
-          leaderElections: Math.floor(Math.random() * 5),
-          logReplicationLatency: Math.random() * 100 + 50,
-          consensusTime: Math.random() * 200 + 50,
-          failureRate: Math.random() * 0.05,
-        },
-        adapted,
+        ...sample,
         timestamp: new Date(),
-      } as AdaptiveConsensusEvents["adaptive.cycle.completed"]);
+      } satisfies AdaptiveConsensusEvents["adaptive.cycle.completed"]);
 
       // Check for performance degradation
       if (
@@ -715,10 +694,7 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
       }
 
       previousPerformanceScore = performanceScore;
-    }, 5000); // Check every 5 seconds
-
-    // Store the timer so we can clean it up later
-    (algorithm as any)._monitoringTimer = monitoringTimer;
+    };
   }
 
   /**

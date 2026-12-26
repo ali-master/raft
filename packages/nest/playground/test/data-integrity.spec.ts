@@ -271,15 +271,26 @@ describe("Nest playground: committed application data", () => {
       maxElectionTimeout: 2000,
     });
     const algorithm = service.getAdaptiveAlgorithm("audit-node")!;
-    vi.spyOn(algorithm as any, "collectNetworkMetrics").mockResolvedValue({
-      averageLatency: 1000,
-      packetLoss: 0,
-      throughput: 500,
-      jitter: 0,
-    });
+    const collector = raft.getNode()!.getMetricsCollector();
+    collector.recordReplication(1000, false);
     await service.forceAdaptation("audit-node");
     return { service, algorithm };
   }
+
+  it("measures latency, jitter and failures without reusing stale samples", () => {
+    const collector = raft.getNode()!.getMetricsCollector();
+    collector.takeAdaptiveSample();
+    collector.recordReplication(10, false);
+    collector.recordReplication(30, false);
+    collector.recordReplication(40, true);
+    collector.recordCommit(17);
+    const sample = collector.takeAdaptiveSample()!;
+    expect(sample.network.averageLatency).toBe(20);
+    expect(sample.network.jitter).toBe(10);
+    expect(sample.cluster.failureRate).toBeCloseTo(1 / 3);
+    expect(sample.cluster.consensusTime).toBe(17);
+    expect(collector.takeAdaptiveSample()).toBeUndefined();
+  });
 
   it.each([0.1, 1])(
     "keeps adaptive election timeouts within configured bounds at rate %d",

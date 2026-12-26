@@ -47,6 +47,7 @@ export class AdaptiveConsensusAlgorithm {
   private currentParameters: AdaptiveParameters;
   private historicalMetrics: Array<{
     timestamp: number;
+    performanceScore: number;
     networkQuality: NetworkQualityMetrics;
     clusterPerformance: ClusterPerformanceMetrics;
     parameters: AdaptiveParameters;
@@ -136,8 +137,9 @@ export class AdaptiveConsensusAlgorithm {
    * Perform adaptation based on current metrics
    */
   private async performAdaptation(): Promise<void> {
-    const networkMetrics = await this.collectNetworkMetrics();
-    const clusterMetrics = await this.collectClusterMetrics();
+    const sample = this.metricsCollector.takeAdaptiveSample();
+    if (!sample) return;
+    const { network: networkMetrics, cluster: clusterMetrics } = sample;
 
     // Calculate performance score
     const performanceScore = this.calculatePerformanceScore(
@@ -170,6 +172,7 @@ export class AdaptiveConsensusAlgorithm {
       // Store historical data for learning
       this.historicalMetrics.push({
         timestamp: Date.now(),
+        performanceScore,
         networkQuality: networkMetrics,
         clusterPerformance: clusterMetrics,
         parameters: { ...newParameters },
@@ -181,6 +184,12 @@ export class AdaptiveConsensusAlgorithm {
       }
     }
 
+    this.onCycle?.({
+      performanceScore,
+      networkMetrics,
+      clusterMetrics,
+      adapted: shouldAdapt,
+    });
     this.logger.debug("Adaptation cycle completed", {
       performanceScore,
       shouldAdapt,
@@ -188,60 +197,12 @@ export class AdaptiveConsensusAlgorithm {
     });
   }
 
-  /**
-   * Collect network quality metrics
-   */
-  private async collectNetworkMetrics(): Promise<NetworkQualityMetrics> {
-    // This would integrate with actual network monitoring
-    // For now, we'll simulate based on available metrics
-    const allMetrics = this.metricsCollector.getAllMetrics();
-
-    let totalLatency = 0;
-    let samples = 0;
-
-    for (const [_nodeId, metrics] of Array.from(allMetrics)) {
-      if (metrics.systemMetrics?.networkLatency !== undefined) {
-        totalLatency += metrics.systemMetrics.networkLatency;
-        samples++;
-      }
-    }
-
-    const averageLatency = samples > 0 ? totalLatency / samples : 50;
-
-    return {
-      averageLatency,
-      packetLoss: Math.random() * 0.01, // Simulated
-      throughput: Math.random() * 1000 + 500, // Simulated ops/sec
-      jitter: averageLatency * 0.1, // Simulated
-    };
-  }
-
-  /**
-   * Collect cluster performance metrics
-   */
-  private async collectClusterMetrics(): Promise<ClusterPerformanceMetrics> {
-    const allMetrics = this.metricsCollector.getAllMetrics();
-
-    let totalElections = 0;
-    let totalReplicationLatency = 0;
-    let samples = 0;
-
-    for (const [_nodeId, metrics] of Array.from(allMetrics)) {
-      totalElections += metrics.electionCount;
-      // logReplicationLatency is not available in RaftMetrics, using simulated value
-      const simulatedReplicationLatency = Math.random() * 100 + 50;
-      totalReplicationLatency += simulatedReplicationLatency;
-      samples++;
-    }
-
-    return {
-      leaderElections: totalElections,
-      logReplicationLatency:
-        samples > 0 ? totalReplicationLatency / samples : 100,
-      consensusTime: Math.random() * 200 + 50, // Simulated
-      failureRate: Math.random() * 0.05, // Simulated
-    };
-  }
+  public onCycle?: (sample: {
+    networkMetrics: NetworkQualityMetrics;
+    clusterMetrics: ClusterPerformanceMetrics;
+    performanceScore: number;
+    adapted: boolean;
+  }) => void;
 
   /**
    * Calculate overall performance score (0-1, higher is better)
@@ -303,6 +264,7 @@ export class AdaptiveConsensusAlgorithm {
     const highLatency =
       networkMetrics.averageLatency > this.config.latencyThreshold;
     const lowThroughput =
+      networkMetrics.throughput > 0 &&
       networkMetrics.throughput < this.config.throughputThreshold;
     const highElections = clusterMetrics.leaderElections > 5; // More than 5 elections recently
 

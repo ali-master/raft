@@ -373,6 +373,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.leadershipTransferInProgress)
       throw new RaftValidationException("Leadership transfer is in progress");
 
+    const started = performance.now();
     try {
       // For regular app commands, commandType is APPLICATION
       const index = await this.log.appendEntry(
@@ -397,6 +398,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         this.config.network.requestTimeout,
       );
 
+      this.metrics.recordCommit(performance.now() - started);
       // After successfully appending and replicating, check for snapshotting
       // This might need to be tied to the actual commitment and application of the log entry.
       await this.maybeCreateSnapshot();
@@ -930,6 +932,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       nodeId: this.config.nodeId,
     });
 
+    this.metrics.recordElection();
     this.publishEvent(RaftEventType.LEADER_ELECTED, {
       term: this.currentTerm,
       leaderId: this.config.nodeId,
@@ -1096,8 +1099,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       leaderCommit: this.commitIndex,
     };
 
+    const started = performance.now();
+    let received = false;
     try {
       const response = await this.network.sendAppendEntries(peerId, request);
+      received = true;
+      this.metrics.recordReplication(performance.now() - started, false);
 
       if (response.term > this.currentTerm) {
         await this.becomeFollower(response.term);
@@ -1123,6 +1130,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         );
       }
     } catch (error) {
+      if (!received)
+        this.metrics.recordReplication(performance.now() - started, true);
       this.logger.debug("Failed to replicate log to peer", { peerId, error });
     }
   }

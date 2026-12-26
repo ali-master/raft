@@ -123,3 +123,9 @@ Rebuild the core and run `bun run --cwd packages/nest/playground test -t "report
 The algorithm clamps both endpoints after smoothing, keeps a nonempty interval and bounds heartbeats below the lower election timeout. The Nest service rejects invalid intervals or learning rates before replacing running algorithms. Changing settings restarts enabled algorithms and clears their history.
 
 Rebuild the core and Nest packages. Run `bun run --cwd packages/nest/playground test -t "configured bounds|inverted adaptive"` with learning rates 0.1 and 1, plus an invalid update.
+
+## Adaptive telemetry
+
+Each node records completed AppendEntries round trips, transport failures, successful local proposals and leader elections. A sampling window reports mean latency, population standard deviation, successful proposals per second and mean proposal time through local application. The legacy packetLoss field uses the RPC failure fraction. It cannot measure individual network packets. An idle window without a successful RPC is skipped. Nest publishes a cycle only when a sample exists and uses recorded scores in trends.
+
+Run `bun run --cwd packages/nest/playground test -t "measures latency|configured bounds"` after rebuilding both libraries. Controlled measurements verify mean latency, jitter, failure ratio and window reset.

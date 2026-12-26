@@ -13,6 +13,68 @@ export class RaftMetricsCollector {
     this.prometheusMetrics = new PrometheusMetrics();
   }
 
+  private window = this.newWindow();
+
+  private newWindow() {
+    return {
+      start: performance.now(),
+      calls: 0,
+      errors: 0,
+      latency: 0,
+      squaredLatency: 0,
+      commits: 0,
+      commitTime: 0,
+      elections: 0,
+    };
+  }
+
+  public recordReplication(elapsedMs: number, failed: boolean): void {
+    this.window.calls++;
+    if (failed) this.window.errors++;
+    else {
+      this.window.latency += elapsedMs;
+      this.window.squaredLatency += elapsedMs ** 2;
+    }
+  }
+
+  public recordCommit(elapsedMs: number): void {
+    this.window.commits++;
+    this.window.commitTime += elapsedMs;
+  }
+
+  public recordElection(): void {
+    this.window.elections++;
+  }
+
+  public takeAdaptiveSample() {
+    const current = this.window;
+    this.window = this.newWindow();
+    const successes = current.calls - current.errors;
+    if (!successes) return;
+    const averageLatency = current.latency / successes;
+    const failureRate = current.errors / current.calls;
+    return {
+      network: {
+        averageLatency,
+        jitter: Math.sqrt(
+          Math.max(0, current.squaredLatency / successes - averageLatency ** 2),
+        ),
+        throughput:
+          (current.commits * 1000) /
+          Math.max(1, this.window.start - current.start),
+        packetLoss: failureRate,
+      },
+      cluster: {
+        leaderElections: current.elections,
+        logReplicationLatency: averageLatency,
+        consensusTime: current.commits
+          ? current.commitTime / current.commits
+          : 0,
+        failureRate,
+      },
+    };
+  }
+
   public updateMetrics(
     nodeId: string,
     clusterId: string,

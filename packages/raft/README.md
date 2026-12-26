@@ -378,7 +378,7 @@ const voting = {
 
 Quorum requires more than half of the total voting weight. Use positive weights and a consistent membership/map. This does not establish Byzantine fault tolerance. Runtime changes to weights are not a supported membership procedure.
 
-Adaptive consensus is an experimental suggestion/measurement component. It does not automatically apply returned timing parameters to `RaftNode`. Some input measurements are synthetic, and timeout bounds have known failures.
+Adaptive consensus is an experimental suggestion/measurement component. It does not automatically apply returned timing parameters to `RaftNode`. Each cycle consumes the node's latest replication and commit samples. A cycle with no successful AppendEntries responses leaves the parameters unchanged.
 
 ```typescript
 import {
