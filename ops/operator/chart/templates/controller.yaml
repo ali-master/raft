@@ -1,0 +1,3 @@
+{{- if .Values.operator.enabled }}
+{{ .Files.Get "operator.yaml" | replace "raft-operator:local" (required "Set operator.image" .Values.operator.image | quote) }}
+{{- end }}

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: raft
+version: 0.1.0
+description: Namespaced operator and fixed Raft KV cluster

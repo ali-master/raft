@@ -1,0 +1,15 @@
+{{- if not (regexMatch "^[a-z]([-a-z0-9]{0,48}[a-z0-9])?$" .Release.Name) }}
+{{- fail "Use a DNS label starting with a letter, up to 50 characters" }}
+{{- end }}
+{{- if not (has (toString .Values.replicas) (list "3" "5" "7")) }}
+{{- fail "Choose 3, 5 or 7 voters" }}
+{{- end }}
+apiVersion: raft.usex.dev/v1alpha1
+kind: RaftCluster
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  image: {{ required "Set image" .Values.image | quote }}
+  redisHost: {{ required "Set redisHost" .Values.redisHost | quote }}
+  secretName: {{ required "Set secretName" .Values.secretName | quote }}

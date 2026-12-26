@@ -1,0 +1,7 @@
+operator:
+  enabled: true
+  image: raft-operator:local
+image: raft-kv:local
+replicas: 3
+redisHost: redis
+secretName: orders-credentials
