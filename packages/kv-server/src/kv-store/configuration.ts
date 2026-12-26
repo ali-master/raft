@@ -47,6 +47,18 @@ export class ConfigurationController {
     @Body() body: SettingsBody,
     @Query("environment") environment?: string,
   ) {
+    const flags = body.settings.flags;
+    if (
+      flags !== undefined &&
+      (!flags ||
+        typeof flags !== "object" ||
+        Array.isArray(flags) ||
+        Object.entries(flags).some(
+          ([name, value]) =>
+            !/^[-\w]{1,80}$/.test(name) || typeof value !== "boolean",
+        ))
+    )
+      throw new BadRequestException("Expected named boolean flags");
     const data = JSON.stringify(body.settings);
     if (Buffer.byteLength(data) > 65536)
       throw new BadRequestException("Settings exceed 64 KiB");
@@ -76,6 +88,27 @@ export class ConfigurationController {
   ) {
     const { settings } = this.version(service, revision, environment);
     return this.publish(service, { settings }, environment);
+  }
+  @Get("flags/:flag")
+  @Environment()
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["revision", "enabled"],
+      properties: {
+        revision: { type: "integer", nullable: true },
+        enabled: { type: "boolean" },
+      },
+    },
+  })
+  async flag(
+    @Param("service") service: string,
+    @Param("flag") flag: string,
+    @Query("environment") environment?: string,
+  ) {
+    const { revision, settings } = await this.read(service, environment);
+    return { revision, enabled: settings?.flags?.[flag] === true };
   }
   @Get("versions")
   @Environment()

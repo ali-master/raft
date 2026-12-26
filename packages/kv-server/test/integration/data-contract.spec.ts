@@ -904,7 +904,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("rolls configuration back by appending a new version", async () => {
-    const route = `${baseUrl  }/configuration/rollback-test`;
+    const route = `${baseUrl}/configuration/rollback-test`;
     const publish = async (n: number) =>
       (
         await (
@@ -916,10 +916,10 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
         ).json()
       ).revision;
     const first = await publish(7);
-      const second = await publish(8);
-    const target = `${route  }/rollback/${  first}`;
+    const second = await publish(8);
+    const target = `${route}/rollback/${first}`;
     expect(
-      (await fetch(`${target  }?environment=other`, { method: "POST" })).status,
+      (await fetch(`${target}?environment=other`, { method: "POST" })).status,
     ).toBe(404);
     const result = await (await fetch(target, { method: "POST" })).json();
     expect(result.revision).toBeGreaterThan(second);
@@ -927,10 +927,30 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       revision: result.revision,
       settings: { n: 7 },
     });
-    expect(await (await fetch(`${route  }/versions`)).json()).toEqual([
+    expect(await (await fetch(`${route}/versions`)).json()).toEqual([
       first,
       second,
       result.revision,
     ]);
+  });
+
+  it("evaluates boolean configuration flags per environment and defaults to disabled", async () => {
+    const route = `${baseUrl  }/configuration/flags-test`;
+    const publish = (flags: unknown) =>
+      fetch(route, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { flags } }),
+      });
+    for (const invalid of [{ beta: "false" }, [true], null])
+      expect((await publish(invalid)).status).toBe(400);
+    const { revision } = await (
+      await publish({ beta: true, canary: false })
+    ).json();
+    const read = async (name: string) =>
+      await (await fetch(`${route  }/flags/${  name}`)).json();
+    expect(await read("beta")).toEqual({ revision, enabled: true });
+    for (const name of ["canary", "absent", "beta?environment=stage"])
+      expect((await read(name)).enabled).toBe(false);
   });
 });

@@ -143,3 +143,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 POST `/configuration/{service}/rollback/{revision}?environment=prod` on the leader. The selected settings must belong to this service and environment. The server republishes the document and returns its new revision. Both the original and the intervening versions stay available. This operation replaces the current document. Coordinate concurrent administrative writes.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### Feature flags
+
+Publish `{"settings":{"flags":{"newCheckout":true}}}`. Flag names use the same character rules as environment names. Values must be literal JSON booleans. GET `/configuration/{service}/flags/newCheckout?environment=prod` for `enabled` and the document revision. A missing flag or document evaluates to false. This endpoint reads the local committed view and does not implement percentage rollouts.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
