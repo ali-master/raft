@@ -56,3 +56,7 @@ Create a snapshot from the Experiment menu after committing a write, then choose
 ### Interrupt Redis
 
 Choose **Interrupt Redis** to reject new commands on the playground nodes' main Redis clients for ten seconds. These handle outbound messaging, persistence and discovery. Dedicated blocking listeners, commands already in flight and other processes remain untouched. Quit is allowed for cleanup. A failed mirrored write can subsequently commit, so reconcile before retrying. Unit tests check expiry and shutdown. The Docker suite's Redis outage test verifies a failed proposal and successful recovery.
+
+### Restart during replication
+
+Choose **Restart during replication** on a healthy cluster. This submits an increment and triggers a single follower recreation when the leader sends a nonempty AppendEntries to it. The operation waits for the write, restart and cluster stabilization. A failed operation may have incremented the counter. The Docker suite's restart test checks that the original follower was replaced and its applied index catches up.

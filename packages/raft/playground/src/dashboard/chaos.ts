@@ -1,4 +1,8 @@
 export const scenarios = {
+  restart: [
+    "Restart during replication",
+    "Append one increment and restart a follower when the leader sends entries.",
+  ],
   redis: [
     "Interrupt Redis",
     "Fail commands on playground Redis clients for 10 seconds. Writes can have uncertain outcomes.",

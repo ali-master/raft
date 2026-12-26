@@ -330,3 +330,12 @@ test("Redis outage blocks proposals and clears without restarting Redis",async()
   } finally { manager.faults.clear(); }
   expect((await post({action:"write"})).status).toBe(200);
 },15000);
+
+test("restart during replication replaces the follower and catches up",async()=>{
+  const follower = manager.getFollowers()[0]!;
+  const response=await post({action:"restart"});
+  expect(await response.text()).toContain('"ok":true');
+  const current=manager.getNode(follower.nodeId)!.node;
+  expect(current).not.toBe(follower.node);
+  await eventually(()=>current.getLastApplied()===manager.getLeader()!.node.getCommitIndex());
+},25000);

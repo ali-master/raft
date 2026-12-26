@@ -143,6 +143,8 @@ export class PlaygroundDashboard {
     });
   }
 
+  private onAppend: ((from: string, to: string) => void) | undefined;
+
   rpc(
     nodeId: string,
     target: string,
@@ -154,6 +156,12 @@ export class PlaygroundDashboard {
   ) {
     const request = payload as { entries?: unknown[]; term?: number };
     this.metrics.rpc(nodeId, target, phase, duration);
+    if (
+      phase === "sent" &&
+      type === "append_entries" &&
+      request.entries?.length
+    )
+      this.onAppend?.(nodeId, target);
     const kind =
       type === "append_entries" && request.entries?.length === 0
         ? "heartbeat"
@@ -517,6 +525,28 @@ export class PlaygroundDashboard {
       }
       case "redis": {
         this.manager.faults.inject("redis");
+        break;
+      }
+      case "restart": {
+        const follower = this.manager.getFollowers()[0];
+        if (!leader || !follower)
+          throw new Error("A leader and a running follower are required");
+        let restart: Promise<void> | undefined;
+        this.onAppend = (from, to) => {
+          if (leader.nodeId !== from || follower.nodeId !== to) return;
+          this.onAppend = undefined;
+          restart = this.manager.restartNode(to);
+          // The write may still be awaiting other replicas when restart fails.
+          void restart.catch(() => {});
+        };
+        try {
+          await this.manager.appendToLeader({ type: "increment", value: 1 });
+        } finally {
+          this.onAppend = undefined;
+          await restart;
+        }
+        if (!restart) throw new Error("No matching replication observed");
+        await this.manager.waitForStability();
         break;
       }
       case "write":
