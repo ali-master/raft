@@ -34,6 +34,13 @@
         "raft": "dist/cli.js",
       },
     },
+    "ecosystem/storage-sqlite": {
+      "name": "@usex/raft-storage-sqlite",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
     "ecosystem/testing": {
       "name": "@usex/raft-testing",
       "version": "0.0.0",
@@ -1515,6 +1522,8 @@
     "@usex/raft-nestjs-playground": ["@usex/raft-nestjs-playground@workspace:packages/nest/playground"],
 
     "@usex/raft-playground": ["@usex/raft-playground@workspace:packages/raft/playground"],
+
+    "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:ecosystem/storage-sqlite"],
 
     "@usex/raft-testing": ["@usex/raft-testing@workspace:ecosystem/testing"],
 

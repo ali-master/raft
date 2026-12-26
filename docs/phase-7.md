@@ -18,3 +18,7 @@ if (frames.at(-1)?.issues.length) throw new Error("Safety check failed");
 ```
 
 This is the [three-voter model](phase-5.md) used by Observatory. Record the entire input to reproduce the schedule. Steps range from 1 to 500, loss is a percentage, delay ranges from 1 to 30 ticks and seeds are unsigned 32-bit integers. Frames contain virtual time, isolation, local logs, roles, events and accumulated safety issues. The package check exercises deterministic replay. The playground suite also sweeps 2,000 scenarios. Use real nodes separately to test storage and networking.
+
+## @usex/raft-storage-sqlite
+
+Use `import { sqlite } from "@usex/raft-storage-sqlite"` and pass `const storage = sqlite("./node-1.db")` as the node's storage option. Use a distinct path per node. Stop the node before calling `storage.close()`. The factory uses node:sqlite, supported by the tested Node and Bun runtimes. For an existing Bun database pass it to the exported `SQLiteStorage` constructor and close the database yourself. Pair this backend with explicit voters and a transport for a Redis-free cluster. The check writes to disk, closes, reopens, enumerates keys and deletes an entry.
