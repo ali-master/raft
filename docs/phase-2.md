@@ -175,3 +175,11 @@ Remove the temporary directory after the run. The native library is optional and
 Set `config.network.regions = { byNode: { b: "eu", c: "us" }, timeoutMs: { us: 1200 } }` on the sending node. A request to c gets 1200 ms. Destinations without an override retain the default timeout. Overrides are positive integer milliseconds up to 2147483647. Invalid selected overrides fail before dispatch. Configure each source separately for asymmetric links. The override applies to custom RPC deadlines and Redis response waits. Quorum size, election timeouts and the outer replication deadline remain separate. Allow enough time for distant responses when tuning them.
 
 Run `bun run --cwd packages/raft test run test/network/raft-network.spec.ts` for fallback, slow peer and invalid deadline cases.
+
+## Replication bandwidth
+
+Wrap a transport with `new ThrottledTransport(transport, 2 * 1024 * 1024, jsonCodec)` to pace data at 2 MiB/s **per destination**. Match the inner codec to account for compression. The estimate includes encoded request bodies and excludes protocol framing, retries below the transport layer and responses. This controls average dispatch rate. Individual frames may burst at line speed.
+
+Nonempty appends and snapshot transfers queue in order for their estimated transmission duration. Empty heartbeats and election RPCs bypass the queue. Queue time counts toward the request deadline. Set chunk sizes and timeouts so at least one full frame can pass. Cancellation while queued prevents dispatch. Shutdown cancels pending waits.
+
+Run `bun run --cwd packages/raft test run test/integration/throttle.spec.ts` for serialized sends, bypass and cancellation.
