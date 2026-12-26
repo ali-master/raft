@@ -154,6 +154,30 @@ describe("Nest playground: committed application data", () => {
     expect(locks.getLock(acquired.resource)?.owner).toBe("alice");
   });
 
+  it("grants one concurrent lock and restores owner and renewal data", async () => {
+    const locks = module.get(LockService);
+    const resource = "contended";
+    const results = await Promise.allSettled(
+      ["alice", "bob"].map((owner) =>
+        locks.acquireLock({ resource, owner, ttl: 60 }),
+      ),
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const { owner, acquisitionId } = locks.getLock(resource)!;
+    const renewed = await locks.renewLock(resource, owner);
+    expect(renewed.renewCount).toBe(1);
+    locks.applyOperation({ type: "EXPIRE", resource, timestamp: Date.now() });
+    const machine = new PlaygroundStateMachine(module.get(ModuleRef));
+    const data = await machine.getSnapshotData();
+    await locks.releaseLock(resource, owner);
+    expect(locks.getLock(resource)).toBeUndefined();
+    await machine.applySnapshot(data);
+    expect(locks.getLocksByOwner(owner)).toContainEqual(renewed);
+    expect(locks.getLock(resource)?.acquisitionId).toBe(acquisitionId);
+  });
+
   it("stores a newly created task and allows it to be assigned", async () => {
     const queue = module.get(TaskQueueService);
     const task = await queue.createTask("audit", { value: 42 });

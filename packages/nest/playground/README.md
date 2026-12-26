@@ -222,7 +222,7 @@ curl -sS "$API/tasks/stats"
 | `GET /locks/owner/:owner`    | —                                                 | Active locks for an owner                                                |
 | `GET /locks/stats`           | —                                                 | Active/expired/total counts, per-owner counts, oldest/most-renewed locks |
 
-A lock has `resource`, `owner`, `acquiredAt`, optional `expiresAt`, optional `ttl`/`metadata`, and `renewCount`. An existing active lock produces 409; missing locks or mismatched owners in release/renew produce 400. Reserve `stats` as a resource name.
+A lock has `resource`, `owner`, `acquisitionId`, `acquiredAt`, optional `expiresAt`, optional `ttl`/`metadata`, and `renewCount`. An existing active lock produces 409; missing locks or mismatched owners in release/renew produce 400. Reserve `stats` as a resource name.
 
 Intended acquisition body:
 

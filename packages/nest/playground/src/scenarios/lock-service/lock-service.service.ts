@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   Injectable,
   BadRequestException,
@@ -9,6 +10,7 @@ import { MetricsService } from "../../shared/services/metrics.service";
 import { LoggerService } from "../../shared/services/logger.service";
 
 export interface Lock {
+  acquisitionId?: string;
   resource: string;
   owner: string;
   acquiredAt: Date;
@@ -19,6 +21,7 @@ export interface Lock {
 }
 
 export interface LockOperation {
+  acquisitionId?: string;
   type: "ACQUIRE" | "RELEASE" | "RENEW" | "EXPIRE";
   resource: string;
   owner?: string;
@@ -71,6 +74,7 @@ export class LockService {
 
     const operation: LockOperation = {
       type: "ACQUIRE",
+      acquisitionId: randomUUID(),
       resource: request.resource,
       owner: request.owner,
       ttl: request.ttl,
@@ -79,24 +83,10 @@ export class LockService {
     };
 
     await this.raftService.propose(operation);
-    this.logger.log(
-      `Lock acquired: ${request.resource} by ${request.owner}`,
-      "LockService",
-    );
-
-    // Return the lock that will be created
-    const now = new Date();
-    return {
-      resource: request.resource,
-      owner: request.owner,
-      acquiredAt: now,
-      expiresAt: request.ttl
-        ? new Date(now.getTime() + request.ttl * 1000)
-        : undefined,
-      ttl: request.ttl,
-      metadata: request.metadata,
-      renewCount: 0,
-    };
+    const lock = this.getLock(request.resource);
+    if (!lock || lock.acquisitionId !== operation.acquisitionId)
+      throw new ConflictException("Lock acquisition lost a concurrent race");
+    return { ...lock };
   }
 
   async releaseLock(resource: string, owner: string): Promise<void> {
@@ -106,7 +96,7 @@ export class LockService {
       );
     }
 
-    const lock = this.locks.get(resource);
+    const lock = this.getLock(resource);
     if (!lock) {
       throw new BadRequestException(`Lock not found: ${resource}`);
     }
@@ -119,6 +109,7 @@ export class LockService {
 
     const operation: LockOperation = {
       type: "RELEASE",
+      acquisitionId: lock.acquisitionId,
       resource,
       owner,
       timestamp: Date.now(),
@@ -139,7 +130,7 @@ export class LockService {
       );
     }
 
-    const lock = this.locks.get(resource);
+    const lock = this.getLock(resource);
     if (!lock) {
       throw new BadRequestException(`Lock not found: ${resource}`);
     }
@@ -152,6 +143,7 @@ export class LockService {
 
     const operation: LockOperation = {
       type: "RENEW",
+      acquisitionId: lock.acquisitionId,
       resource,
       owner,
       ttl: ttl || lock.ttl,
@@ -161,20 +153,16 @@ export class LockService {
     await this.raftService.propose(operation);
     this.logger.log(`Lock renewed: ${resource} by ${owner}`, "LockService");
 
-    // Return updated lock
-    return {
-      ...lock,
-      expiresAt: ttl ? new Date(Date.now() + ttl * 1000) : lock.expiresAt,
-      ttl: ttl || lock.ttl,
-      renewCount: lock.renewCount + 1,
-    };
+    if (this.getLock(resource) !== lock)
+      throw new ConflictException("Lock has changed");
+    return { ...lock };
   }
 
   getLock(resource: string): Lock | undefined {
     const lock = this.locks.get(resource);
 
     // Check if expired
-    if (lock && lock.expiresAt && lock.expiresAt < new Date()) {
+    if (lock?.expiresAt && lock.expiresAt.getTime() <= Date.now()) {
       return undefined;
     }
 
@@ -235,8 +223,51 @@ export class LockService {
     };
   }
 
-  // Internal method called by event handler
+  snapshot() {
+    return Array.from(this.locks.values());
+  }
+
+  restore(rows: Lock[]) {
+    if (!Array.isArray(rows)) throw new Error("Invalid lock snapshot");
+    const locks = new Map<string, Lock>();
+    const owners = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (
+        typeof row?.resource !== "string" ||
+        typeof row.owner !== "string" ||
+        !Number.isFinite(Date.parse(String(row.acquiredAt))) ||
+        (row.expiresAt !== undefined &&
+          !Number.isFinite(Date.parse(String(row.expiresAt))))
+      ) {
+        throw new Error("Invalid lock entry");
+      }
+      locks.set(row.resource, {
+        ...row,
+        acquiredAt: new Date(row.acquiredAt),
+        expiresAt: row.expiresAt ? new Date(row.expiresAt) : undefined,
+      });
+      const resources = owners.get(row.owner) ?? new Set<string>();
+      resources.add(row.resource);
+      owners.set(row.owner, resources);
+    }
+    this.locks = locks;
+    this.locksByOwner = owners;
+  }
+
   applyOperation(operation: LockOperation) {
+    if (operation.type === "RELEASE" || operation.type === "RENEW") {
+      const current = this.locks.get(operation.resource);
+      if (
+        !current ||
+        current.owner !== operation.owner ||
+        current.acquisitionId !== operation.acquisitionId
+      )
+        return;
+    }
+    this.metrics.incrementCounter("lock_operations_committed_total", {
+      node: this.nodeId,
+      type: operation.type,
+    });
     switch (operation.type) {
       case "ACQUIRE":
         this.applyAcquire(operation);
@@ -254,8 +285,14 @@ export class LockService {
   }
 
   private applyAcquire(operation: LockOperation) {
-    const now = new Date();
+    const now = new Date(operation.timestamp);
+    const existing = this.locks.get(operation.resource);
+    if (existing) {
+      if (!existing.expiresAt || existing.expiresAt > now) return;
+      this.applyExpire(operation);
+    }
     const lock: Lock = {
+      acquisitionId: operation.acquisitionId,
       resource: operation.resource,
       owner: operation.owner!,
       acquiredAt: now,
@@ -314,8 +351,10 @@ export class LockService {
     const lock = this.locks.get(operation.resource);
     if (!lock) return;
 
+    if (lock.expiresAt && lock.expiresAt.getTime() <= operation.timestamp)
+      return;
     lock.expiresAt = operation.ttl
-      ? new Date(Date.now() + operation.ttl * 1000)
+      ? new Date(operation.timestamp + operation.ttl * 1000)
       : undefined;
     lock.ttl = operation.ttl;
     lock.renewCount++;
@@ -329,7 +368,8 @@ export class LockService {
 
   private applyExpire(operation: LockOperation) {
     const lock = this.locks.get(operation.resource);
-    if (!lock) return;
+    if (!lock?.expiresAt || lock.expiresAt.getTime() > operation.timestamp)
+      return;
 
     this.locks.delete(operation.resource);
     this.locksByOwner.get(lock.owner)?.delete(operation.resource);
@@ -347,38 +387,14 @@ export class LockService {
 
   private startExpirationChecker() {
     this.expirationInterval = setInterval(() => {
-      const now = new Date();
-      const expiredLocks: string[] = [];
-
-      for (const [resource, lock] of this.locks.entries()) {
-        if (lock.expiresAt && lock.expiresAt < now) {
-          expiredLocks.push(resource);
+      if (!this.raftService.isLeader()) return;
+      const timestamp = Date.now();
+      for (const [resource, lock] of this.locks) {
+        if (lock.expiresAt && lock.expiresAt.getTime() <= timestamp) {
+          this.raftService
+            .propose({ type: "EXPIRE", resource, timestamp })
+            .catch((error) => this.logger.error(String(error)));
         }
-      }
-
-      expiredLocks.forEach((resource) => {
-        if (this.raftService.isLeader()) {
-          // Only leader proposes expiration
-          this.raftService.propose({
-            type: "EXPIRE",
-            resource,
-            timestamp: Date.now(),
-          });
-        } else {
-          // Followers just track locally
-          const lock = this.locks.get(resource);
-          if (lock) {
-            this.locks.delete(resource);
-            this.locksByOwner.get(lock.owner)?.delete(resource);
-          }
-        }
-      });
-
-      if (expiredLocks.length > 0) {
-        this.logger.debug(
-          `Expired ${expiredLocks.length} locks`,
-          "LockService",
-        );
       }
     }, 5000); // Check every 5 seconds
   }

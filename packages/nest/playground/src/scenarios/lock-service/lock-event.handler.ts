@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import {
   OnLogReplicated,
-  OnLogCommitted,
   OnStateChange,
   OnLeaderElected,
 } from "@usex/raft-nestjs";
@@ -19,32 +18,15 @@ export class LockEventHandler {
 
   @OnLogReplicated()
   handleLogReplicated(entry: any) {
-    if (this.isLockOperation(entry.data)) {
+    if (this.isLockOperation(entry.data.commandPayload)) {
       this.logger.debug(
-        `Applying lock operation: ${entry.data.type} ${entry.data.resource}`,
+        `Observed lock proposal: ${entry.data.commandPayload.type} ${entry.data.commandPayload.resource}`,
         "LockEventHandler",
       );
-
-      this.lockService.applyOperation(entry.data);
 
       this.metrics.incrementCounter("lock_operations_replicated_total", {
         node: process.env.NODE_ID || "unknown",
-        type: entry.data.type,
-      });
-    }
-  }
-
-  @OnLogCommitted()
-  handleLogCommitted(entry: any) {
-    if (this.isLockOperation(entry.data)) {
-      this.logger.log(
-        `Lock operation committed: ${entry.data.type} ${entry.data.resource}`,
-        "LockEventHandler",
-      );
-
-      this.metrics.incrementCounter("lock_operations_committed_total", {
-        node: process.env.NODE_ID || "unknown",
-        type: entry.data.type,
+        type: entry.data.commandPayload.type,
       });
     }
   }

@@ -93,3 +93,9 @@ Run `bun run --cwd packages/nest test run test/integration/raft-runtime.spec.ts`
 The playground supplies its own state machine through the async module factory. It resolves scenario services at apply time, after dependency injection. JSON snapshots preserve cache data, version counters and absolute deadlines. Expiration uses the proposal timestamp and a replicated removal command. Reads hide expired values without mutating replica state. Shutdown cancels the leader's expiration timer.
 
 Run `bun run --cwd packages/nest/playground build` and `bun run --cwd packages/nest/playground test -t "cache|delivers actual"`. The fixture checks one application, readback, deletion, snapshot restoration, elapsed TTL and delayed expiration after replacement.
+
+## Playground locks
+
+Acquisition includes a unique ID generated before proposal. The state machine arbitrates competing acquisitions in log order, checks the owner and acquisition ID on renewal and release, and computes deadlines from the replicated timestamp. Snapshot restoration rebuilds the owner index. The ID correlates a proposal with its result. External resources still require a separately enforced fencing protocol.
+
+Run `bun run --cwd packages/nest/playground test -t "ownership|concurrent lock"` to check readback, concurrent claims, renewal, early expiration, release and snapshot restoration.
