@@ -1,11 +1,9 @@
-import type Redis from "ioredis";
-import type {
+import type { RaftStorage,
   RaftConfiguration,
   RaftCommandType,
   LogEntry,
   ConfigurationChangePayload,
-  AppendEntriesResponse,
-} from "../types";
+  AppendEntriesResponse } from "../types";
 import {
   RaftValidationException,
   RaftReplicationException,
@@ -21,7 +19,7 @@ export class RaftLog<TCommand = unknown> {
   private entries: LogEntry<TCommand>[] = [];
   private snapshotTerm = 0;
   private logStartIndex: number = 1; // Represents the index of entries[0] in the overall log (1-based per Raft spec)
-  private readonly storage: Redis;
+  private readonly storage: RaftStorage;
   private readonly nodeId: string;
   private readonly logger: RaftLogger;
   private walEngine?: WALEngine<TCommand>;
@@ -29,7 +27,7 @@ export class RaftLog<TCommand = unknown> {
   private readonly config: RaftConfiguration;
 
   constructor(
-    storage: Redis,
+    storage: RaftStorage,
     nodeId: string,
     logger: RaftLogger,
     config: RaftConfiguration,
@@ -342,7 +340,7 @@ export class RaftLog<TCommand = unknown> {
         return { term, votedFor, commitIndex };
       }
 
-      // Fallback to Redis storage
+      // Recover directly from the selected adapter with the WAL disabled.
       const pattern = `${this.config.redis.keyPrefix ?? ""}${this.nodeId}:log:*`;
       const keys = await this.storage.keys(pattern);
 
@@ -356,6 +354,13 @@ export class RaftLog<TCommand = unknown> {
       this.entries = entries.sort(
         (a, b) => a.index - b.index,
       ) as LogEntry<TCommand>[];
+      this.logStartIndex = this.entries[0]?.index ?? 1;
+      if (
+        !Number.isSafeInteger(this.logStartIndex) ||
+        this.logStartIndex < 1 ||
+        this.entries.some((entry, i) => entry.index !== this.logStartIndex + i)
+      )
+        throw new Error("Non-contiguous storage log");
       this.logger.info("Log loaded from storage", {
         entryCount: this.entries.length,
         nodeId: this.nodeId,
@@ -510,7 +515,7 @@ export class RaftLog<TCommand = unknown> {
     const allKeysPattern = `${this.config.redis.keyPrefix ?? ""}${this.nodeId}:log:*`;
     const keys = await this.storage.keys(allKeysPattern);
     if (keys.length > 0) {
-      await this.storage.del(keys);
+      await this.storage.del(...keys);
     }
     for (const entry of this.entries) {
       await this.persistEntry(entry); // Re-persist remaining entries

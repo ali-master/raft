@@ -59,6 +59,7 @@ export type {
   RaftConfiguration,
   RaftEvent,
   RaftMetrics,
+  RaftStorage,
   StateMachine,
   SystemMetricsSnapshot,
   TimeoutNowRequest,

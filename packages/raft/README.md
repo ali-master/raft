@@ -282,6 +282,7 @@ All intervals/timeouts below are **milliseconds**, except `redis.ttl`, which is 
 | `network.maxPendingEntries` | unset | Reject application writes when the unapplied log reaches the configured count. |
 | `electionPriority` | `0` | A value from 0 to 1 biases randomized election timeouts toward the lower bound. |
 | `leaderLeaseMs` | disabled | Opt-in [lease reads](../../docs/phase-1.md#leader-leases). Requires uniform deployment and bounded clock rates. |
+| `storage` | Redis | [RaftStorage](../../docs/phase-2.md) for term, vote and log persistence. |
 | `checkQuorum` | `false` | Step down when recent voter contacts no longer form a quorum. |
 | `maxLogEntries`, `snapshotThreshold`                                 | `10000`, `1000`                                                        | Log/snapshot thresholds.                                                                             |
 | `redis.host`, `redis.port`, `redis.db`                               | `REDIS_HOST` or `localhost`; `REDIS_PORT` or `6379`; `REDIS_DB` or `0` | Redis connection.                                                                                    |

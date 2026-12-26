@@ -9,6 +9,7 @@ import type {
   VoteRequest,
   TimeoutNowRequest,
   StateMachine,
+  RaftStorage,
   RaftMetrics,
   RaftConfiguration,
   PreVoteResponse,
@@ -113,6 +114,7 @@ function validMembership(value: unknown): value is ConfigurationChangePayload {
 export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly config: RaftConfiguration;
   private readonly storage: Redis;
+  private readonly persistence: RaftStorage;
   private readonly log: RaftLog<TCommand>;
   private readonly network: RaftNetwork;
   private readonly metrics: RaftMetricsCollector;
@@ -270,8 +272,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     this.storage = sharedStorage ?? new Redis(redisOptions);
 
+    this.persistence = config.storage ?? this.storage;
     this.log = new RaftLog<TCommand>(
-      this.storage,
+      this.persistence,
       config.nodeId,
       this.logger,
       config,
@@ -1535,7 +1538,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async loadPersistedState(): Promise<void> {
     const key = `${this.config.redis.keyPrefix ?? ""}${this.config.nodeId}:state`;
-    const data = await this.storage.get(key);
+    const data = await this.persistence.get(key);
     this.committedConfiguration = { newPeers: this.config.peers ?? [] };
     if (data === null) return;
 
@@ -1570,7 +1573,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         activeConfiguration: this.committedConfiguration,
       };
 
-      await this.storage.set(stateKey, JSON.stringify(state));
+      await this.persistence.set(stateKey, JSON.stringify(state));
 
       // Also persist to WAL if enabled
       await this.log.persistMetadata(

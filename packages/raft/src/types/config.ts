@@ -1,3 +1,4 @@
+import type { RaftStorage } from "./storage";
 import type { LogLevel } from "../constants";
 
 export interface RaftConfiguration {
@@ -14,6 +15,7 @@ export interface RaftConfiguration {
   snapshotThreshold?: number;
   peers?: string[];
   redis: RedisConfig;
+  storage?: RaftStorage;
   peerDiscovery?: PeerDiscoveryConfig;
   voting: VotingConfig;
   retry?: RetryConfig;

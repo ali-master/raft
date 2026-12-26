@@ -326,6 +326,14 @@ describe("raftLog", () => {
       // Logger functionality is tested by verifying the log was loaded correctly
     });
 
+    it("rejects gaps in adapter log indices", async () => {
+      mockRedis.keys.mockResolvedValue(["key1", "key3"]);
+      mockRedis.get
+        .mockResolvedValueOnce('{"index":1}')
+        .mockResolvedValueOnce('{"index":3}');
+      await expect(raftLog.loadFromStorage()).rejects.toThrow("Non-contiguous");
+    });
+
     it("should handle storage errors", async () => {
       mockRedis.keys.mockRejectedValue(new Error("Storage error"));
 

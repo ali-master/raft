@@ -1,0 +1,9 @@
+# Phase 2 — Storage and transport independence
+
+## Storage contract
+
+Assign a caller-owned `RaftStorage` to `config.storage` before constructing a node. Without it, the existing Redis client handles storage. The interface provides async `get` (null on miss), `set`, variadic `del` and `keys` with a trailing wildcard for the node log prefix. Preserve strings exactly, reject failed writes and do not expire keys. Use unique, glob-safe node IDs and key prefixes. Nodes sharing a backend require disjoint namespaces. Close caller-owned resources after stopping the node.
+
+The storage adapter handles hard state and entries. Transport, peer discovery, the optional file WAL and application snapshots have separate lifecycles. The WAL is the primary recovery source when enabled. Switching the adapter does not migrate existing data. Stop writes and restore a matching backup before switching. With WAL disabled, startup sorts stored entries and rejects index gaps.
+
+Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts test/core/raft-log.spec.ts`. With WAL disabled the adapter test checks term persistence, log compaction, snapshot-plus-suffix restart and absence of consensus state in the transport Redis database.
