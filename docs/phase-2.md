@@ -38,3 +38,9 @@ config.storage = new LevelStorage(db)
 ```
 
 Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t Level`. The workspace fixture checks the driver contract and node recovery. A separate local smoke test built and type-checked the example against level 10, closed and reopened a real LevelDB database and verified Unicode values, enumeration and deletion. A RocksDB driver must provide the same string, missing-value, iteration and sync semantics before use. Native RocksDB has not been tested.
+
+## In-memory storage
+
+Use `config.storage = new MemoryStorage()` for disposable tests and simulations. A fresh instance starts empty. Reusing the same instance retains its contents until the process exits or the instance is discarded. For a memory-only run disable both the file WAL and automatic snapshots and use a clean, temporary data directory. Explicit snapshot creation can still write files. Do not rely on an in-memory node to remember its vote across a process restart.
+
+Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t MemoryStorage` to verify isolated instances, compaction, literal prefix enumeration and restoration using the same store.

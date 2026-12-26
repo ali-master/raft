@@ -1,5 +1,5 @@
+import { SQLiteStorage, RaftNode, MemoryStorage, LevelStorage  } from "../../src";
 import { Database } from "bun:sqlite";
-import { SQLiteStorage, RaftNode, LevelStorage } from "../../src";
 import { rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,19 +61,15 @@ async function exerciseStorage(storage: RaftStorage) {
   }
 }
 
-it("persists hard state and the log in the supplied adapter", async () => {
-  const data = new Map<string, string>();
-  const storage: RaftStorage = {
-    get: async (k) => data.get(k) ?? null,
-    set: async (k, v) => data.set(k, v),
-    del: vi.fn(async (...keys: string[]) => {
-      for (const key of keys) data.delete(key);
-    }),
-    keys: async (pattern) =>
-      [...data.keys()].filter((k) => k.startsWith(pattern.slice(0, -1))),
-  };
+it("isolates MemoryStorage instances while recovering a node from a shared instance", async () => {
+  const storage = new MemoryStorage();
+  const del = vi.spyOn(storage, "del");
   await exerciseStorage(storage);
-  expect(storage.del).toHaveBeenCalled();
+  expect(del).toHaveBeenCalled();
+  await storage.set("k", "value");
+  expect(await new MemoryStorage().get("k")).toBeNull();
+  expect(await storage.get("k")).toBe("value");
+  await expect(storage.keys("invalid")).rejects.toThrow("wildcard");
 });
 
 it("persists the SQLite adapter after closing and reopening a real file", async () => {
