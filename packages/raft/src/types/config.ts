@@ -54,6 +54,7 @@ export interface NetworkConfig {
 export interface PersistenceConfig {
   enableSnapshots: boolean;
   snapshotInterval: number;
+  snapshotBlockBytes?: number;
   dataDir: string;
   walEnabled: boolean;
   walCompression?: boolean;

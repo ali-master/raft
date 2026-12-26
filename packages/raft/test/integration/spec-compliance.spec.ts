@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { vi, it, expect, describe, afterEach } from "vitest";
-import { rm, mkdtemp, appendFile } from "node:fs/promises";
+import { writeFile, rm, readdir, mkdtemp, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RaftNode, RaftCommandType } from "../../src";
@@ -345,6 +345,28 @@ describe("Raft specification and durable state", () => {
       (await restarted.node.handleVoteRequest({ ...vote, term: 5 }))
         .voteGranted,
     ).toBe(true);
+  });
+
+  it("reuses unchanged snapshot blocks and rejects damaged incremental data", async () => {
+    const { node, config } = await createNode();
+    config.persistence.snapshotBlockBytes = 3;
+    await node.forceElection();
+    await node.appendLog(1234);
+    await node.createSnapshot();
+    const dir = join(config.persistence.dataDir, "snapshot-blocks");
+    const before = await readdir(dir);
+    expect(before).toHaveLength(2);
+    await node.appendLog(5);
+    await node.createSnapshot();
+    const after = await readdir(dir);
+    expect(after).toHaveLength(4);
+    await node.stop();
+    delete config.persistence.snapshotBlockBytes;
+    const restored = await createNode(config);
+    expect(restored.state.values).toEqual([1234, 5]);
+    await restored.node.stop();
+    for (const id of after) await writeFile(join(dir, id), "x");
+    await expect(createNode(config)).rejects.toThrow("block checksum");
   });
 
   it("reports snapshot persistence or state-machine failures to its caller", async () => {

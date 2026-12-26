@@ -105,3 +105,11 @@ Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/inte
 Set `persistence.walCompression: true` to enable gzip for large records when it reduces stored bytes. Each compressed line begins with gz1 and a colon. Readers handle plain and compressed records together, including after the option is disabled. The original decoded entry still goes through checksum verification. The writer leaves records over 64 MiB uncompressed to match the decompression bound. Compression consumes CPU in the serialized persistence path. Benchmark your workload before enabling it.
 
 Back up files and upgrade readers first. Older binaries cannot read compressed records. Turning off compression does not rewrite existing segments. Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts test/persistence/wal-recovery.spec.ts` to verify mixed recovery, byte reduction, corruption rejection and existing WAL behavior.
+
+## Incremental snapshots
+
+Set `persistence.snapshotBlockBytes` to a positive integer such as 65536. The node splits the application buffer into fixed-size blocks, reuses verified content under snapshot-blocks and writes a RAFTB1 manifest for each checkpoint. Changing just the log boundary does not change application block IDs. Snapshot creation still materializes the application buffer. The optimization reduces new disk writes for stable regions. Remote peers receive complete application bytes and choose their own disk format.
+
+Keep the manifest and snapshot-blocks directory together when backing up. Old blocks remain on disk. Do not remove individual blocks while any retained manifest references them. Older binaries cannot read the manifest. Disabling the option affects newly written files and leaves existing snapshots readable by this version.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t incremental`. Two checkpoints share a block. Recovery succeeds with incremental writing disabled and fails after a block is corrupted.

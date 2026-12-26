@@ -1,3 +1,7 @@
+import {
+  stageSnapshot,
+  readSnapshotFile,
+} from "../persistence/snapshot-blocks";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
@@ -228,6 +232,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       config.network.maxPendingEntries,
       config.network.pipelineDepth,
       config.network.snapshotChunkBytes,
+      config.persistence.snapshotBlockBytes,
       config.network.replicationTimeout,
     ]) {
       if (
@@ -1703,7 +1708,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         : null;
 
       await fs.mkdir(snapshotDir, { recursive: true });
-      await fs.writeFile(
+      await stageSnapshot(
         `${snapshotFilePath}.tmp`,
         encodeSnapshot(
           snapshotData,
@@ -1711,6 +1716,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           lastIncludedIndex,
           lastIncludedTerm,
         ),
+        this.config.persistence.snapshotBlockBytes,
       );
       await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
@@ -1822,7 +1828,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     try {
       const { data: snapshotData, configuration } = decodeSnapshot(
-        await fs.readFile(filePath),
+        await readSnapshotFile(filePath),
         lastIncludedIndex,
         lastIncludedTerm,
       );
@@ -1958,7 +1964,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       configuration,
       request.checksum,
     ]);
-    const checkpoint = `${file  }.offset`;
+    const checkpoint = `${file}.offset`;
     if (offset === 0) {
       this.incomingSnapshot = undefined;
       if (done) return data;
@@ -2087,7 +2093,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
             : request.configuration;
         if (!validMembership(configuration))
           throw new RaftValidationException("Invalid snapshot membership");
-        await fs.writeFile(
+        await stageSnapshot(
           `${snapshotFilePath}.tmp`,
           encodeSnapshot(
             snapshotData,
@@ -2095,6 +2101,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
             request.lastIncludedIndex,
             request.lastIncludedTerm,
           ),
+          this.config.persistence.snapshotBlockBytes,
         );
         if (request.term !== this.currentTerm)
           return { term: this.currentTerm };
@@ -2205,7 +2212,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         const filePath = path.join(snapshotDir, latestSnapshotFile);
         this.logger.info("Found latest snapshot file", { filePath });
         const { data: snapshotData, configuration } = decodeSnapshot(
-          await fs.readFile(filePath),
+          await readSnapshotFile(filePath),
           maxLastIncludedIndex,
           maxLastIncludedTerm,
         );
