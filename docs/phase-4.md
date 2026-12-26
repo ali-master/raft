@@ -103,3 +103,11 @@ Set `KV_TENANT_QUOTAS` to a JSON array such as `[{"tenant":"north","maxKeys":100
 Each tenant write records the policy with the command. Replicas evaluate the projected live key count and the combined UTF-8 byte length of tenant-local keys and plaintext values at apply time. A replacement excludes the old value. An over-limit write returns 409 and does not change KV state. Deletions remain available. History, ciphertext, log and snapshot overhead are outside this logical quota. The current implementation scans retained keys and decrypts the tenant's live values for each checked write. Size deployments accordingly.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify concurrent admission, Unicode byte counts, overwrites and capacity recovery.
+
+## Redis protocol compatibility
+
+Set `KV_RESP_PORT=6390` on a development leader for an optional plaintext listener on 127.0.0.1. The default is disabled. Port zero requests an ephemeral port. The listener has no authentication and exposes only the public key space. Only enable it on a trusted host. Do not forward the port to other clients.
+
+Use `new Redis({ host: "127.0.0.1", port: 6390, protocol: 2 })` with ioredis. Supported commands are PING, GET, SET with optional EX or PX, MGET, MSET, DEL and QUIT. Connection setup supports SELECT 0, minimal INFO and CLIENT SETINFO. HELLO returns NOPROTO for fallback. Unsupported commands return an error. Strings must be UTF-8. Requests are RESP arrays of bulk strings capped at 1 MiB and 513 elements. Batch operations use at most 256 keys. MSET requires distinct keys. The listener permits 64 simultaneous sockets and closes idle clients after 30 seconds.
+
+Requests on a connection run in order. SET and MSET write through Raft. GET and MGET serve local data. Use the actual Redis server for features outside this subset. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "RESP2"` for real ioredis negotiation and pipelining, malformed frames, Unicode and deletion counts.

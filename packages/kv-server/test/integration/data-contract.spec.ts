@@ -14,6 +14,7 @@ import type { OpenAPIObject } from "@nestjs/swagger";
 import IORedis from "ioredis";
 import { RaftState, RaftNode } from "@usex/raft";
 import { vi, it, expect, describe, beforeAll, afterAll } from "vitest";
+import { RespServer, readFrame } from "../../src/kv-store/resp";
 import { KVStoreModule } from "../../src/kv-store/kv-store.module";
 import { KVStoreService } from "../../src/kv-store/kv-store.service";
 import { KVStateMachine } from "../../src/kv-store/kv-state-machine";
@@ -45,6 +46,7 @@ describe("KV data isolation and HTTP contract", () => {
               REDIS_HOST: container.getHost(),
               REDIS_PORT: container.getMappedPort(6379),
               RAFT_NODE_ID: "kv-audit",
+              KV_RESP_PORT: 0,
               KV_TENANT_QUOTAS: JSON.stringify([
                 { tenant: "limited", maxKeys: 1, maxBytes: 5 },
               ]),
@@ -753,10 +755,10 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("serializes per-tenant key and byte quotas including overwrites and deletion", async () => {
     const call = (key: string, value: string | null) =>
-      fetch(`${baseUrl  }/tenants/limited/keys/${  key}`, {
+      fetch(`${baseUrl}/tenants/limited/keys/${key}`, {
         method: value === null ? "DELETE" : "POST",
         headers: {
-          Authorization: `Bearer ${  "q".repeat(32)}`,
+          Authorization: `Bearer ${"q".repeat(32)}`,
           ...(value === null ? {} : { "Content-Type": "application/json" }),
         },
         body: value === null ? undefined : JSON.stringify({ value }),
@@ -768,5 +770,42 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect((await call(key, "1234")).status).toBe(201);
     expect((await call(key, null)).status).toBe(200);
     expect((await call("c", "")).status).toBe(201);
+  });
+
+  it("serves RESP2 pipelines over loopback and rejects invalid protocol input", async () => {
+    const redis = new IORedis({
+      host: "127.0.0.1",
+      port: app.get(RespServer).port!,
+      maxRetriesPerRequest: 0,
+      retryStrategy: () => null,
+    });
+    try {
+      expect(await redis.ping()).toBe("PONG");
+      expect(await redis.set("resp-key", "فارسی")).toBe("OK");
+      expect(await kv.getValue("resp-key")).toBe("فارسی");
+      expect(await redis.mset("resp-a", "", "resp-b", "B")).toBe("OK");
+      const result = await redis
+        .pipeline()
+        .get("resp-key")
+        .mget("resp-a", "resp-b", "resp-miss")
+        .del("resp-a", "resp-b", "resp-miss")
+        .exec();
+      expect(result).toEqual([
+        [null, "فارسی"],
+        [null, ["", "B", null]],
+        [null, 2],
+      ]);
+      await expect(redis.call("UNSUPPORTED")).rejects.toThrow("unsupported");
+      expect(await redis.get("resp-a")).toBeNull();
+      await redis.quit();
+    } finally {
+      redis.disconnect();
+    }
+    const frame = Buffer.from("*1\r\n$4\r\nPING\r\n");
+    for (let i = 0; i < frame.length; i++)
+      expect(readFrame(frame.subarray(0, i))).toBeUndefined();
+    expect(readFrame(frame)?.args).toEqual(["PING"]);
+    for (const raw of ["*999999\r\n", "*1\r\n$9999999\r\n", "*1\r\n$1\r\nx!!"])
+      expect(() => readFrame(Buffer.from(raw))).toThrow();
   });
 });

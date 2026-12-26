@@ -1,6 +1,7 @@
 import { NamespaceController, KVSpaces } from "./spaces";
 import { ConfigModule } from "@nestjs/config";
 import { TenantGuard, TenantController } from "./tenant";
+import { RespServer } from "./resp";
 import { Module } from "@nestjs/common";
 import { CqrsModule } from "@nestjs/cqrs";
 import { KVStoreController } from "./kv-store.controller";
@@ -30,6 +31,7 @@ const EventHandlers = [ValueSetHandler, ValueDeletedHandler];
   providers: [
     KVStoreService,
     KVSpaces,
+    RespServer,
     TenantGuard,
     ...CommandHandlers,
     ...QueryHandlers,
