@@ -230,6 +230,30 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     );
   });
 
+  it("isolates application prefixes on a shared DB", async () => {
+    const { container } = getGlobalRedisContext();
+    const make = (keyPrefix: string) =>
+      new KVStateMachine(app.get(EncryptionService), {
+        host: container.getHost(),
+        port: container.getMappedPort(6379),
+        db: 15,
+        keyPrefix,
+      });
+    const first = make("one:");
+    const second = make("two:");
+    try {
+      await first.apply(
+        JSON.stringify({ type: "SET", key: "same", value: "private" }),
+      );
+      expect(await second.getValue("same")).toBeNull();
+      await second.applySnapshot(await first.getSnapshotData());
+      await first.apply(JSON.stringify({ type: "DELETE", key: "same" }));
+      expect(await second.getValue("same")).toBe("private");
+    } finally {
+      await Promise.all([first.cleanup(), second.cleanup()]);
+    }
+  });
+
   it("lists only keys owned by the KV state machine", async () => {
     // This Redis database is owned exclusively by the test container.
     await isolatedRedis.set("unrelated-state", "must-survive");
@@ -250,11 +274,40 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(Object.keys(snapshot.data)).toEqual(["owned"]);
   });
 
+  it("restores only its own hash and rejects malformed or unscoped snapshots", async () => {
+    await isolatedState.apply(
+      JSON.stringify({ type: "SET", key: "__proto__", value: "private" }),
+    );
+    const saved = await isolatedState.getSnapshotData();
+    await isolatedState.apply(
+      JSON.stringify({ type: "DELETE", key: "__proto__" }),
+    );
+    await isolatedState.apply(
+      JSON.stringify({ type: "SET", key: "later", value: "extra" }),
+    );
+    await isolatedState.applySnapshot(saved);
+    expect(await isolatedState.getValue("__proto__")).toBe("private");
+    expect(await isolatedState.getValue("later")).toBeNull();
+    for (const payload of [
+      { data: { foreign: "old" } },
+      { version: 1, data: { bad: 5 } },
+      { version: 1, data: [] },
+    ]) {
+      await expect(
+        isolatedState.applySnapshot(
+          Buffer.from(JSON.stringify({ ...payload, timestamp: 1 })),
+        ),
+      ).rejects.toThrow();
+      expect(await isolatedState.getValue("__proto__")).toBe("private");
+    }
+  });
+
   it("preserves unrelated Redis data when installing a snapshot", async () => {
     await isolatedRedis.set("unrelated-state", "must-survive");
     await isolatedState.applySnapshot(
       Buffer.from(JSON.stringify({ data: {}, timestamp: Date.now() })),
     );
+    expect(await isolatedState.listKeys()).toEqual([]);
     expect(await isolatedRedis.get("unrelated-state")).toBe("must-survive");
   });
 });

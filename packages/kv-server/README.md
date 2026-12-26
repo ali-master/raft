@@ -7,7 +7,7 @@
 
 This workspace is a Bun-run NestJS/Fastify application. Use its HTTP API to set, read, list and delete string values. Writes go through Raft; reads query the local application Redis store. You do not need to implement a state machine or use Nest decorators to call this server.
 
-**Experimental:** application-key isolation, snapshot restore, consensus recovery have known defects. Start with a dedicated Redis instance and disposable data. Reads have no verified quorum barrier, so they are not guaranteed linearizable. The concrete limitations below are part of the current API contract.
+**Experimental.** See the [recovery and upgrade notes](../../docs/phase-0.md). Start with a dedicated Redis instance and disposable data. Reads have no verified quorum barrier, so they are not guaranteed linearizable. The concrete limitations below are part of the current API contract.
 
 ## Contents
 
@@ -257,7 +257,7 @@ Run one application process per node with distinct `PORT`, `RAFT_NODE_ID`, `RAFT
 | `node-2` | `3002`    | `4002`               | `./data/kv-example/node-2` |
 | `node-3` | `3003`    | `4003`               | `./data/kv-example/node-3` |
 
-Query `/raft/leader` on each node and send writes to the one returning `true`. The API does not redirect follower writes or return a leader URL. Redis discovery and shared application Redis are part of this implementation; several nodes pointing to the same application DB share that data directly, which is not independent-replica proof.
+Query `/raft/leader` on each node and send writes to the one returning `true`. The API does not redirect follower writes or return a leader URL. Each cluster and node ID pair owns its own application hash, even when Redis discovery uses the same server.
 
 ## Persistence and migration
 
@@ -265,7 +265,9 @@ Application values are encrypted, but keys and metadata are not secret. Keep bac
 
 Raft persistence uses `RAFT_REDIS_KEY_PREFIX`, defaulting to `raft:<RAFT_CLUSTER_ID>:`. An explicitly empty value retains `<nodeId>:state` and `<nodeId>:log:<index>`. Stop all members before a prefix migration; back up first, move only the intended cluster's keys, avoid overwriting destination keys, and restart all members with the same effective prefix. Merely editing configuration does not move data.
 
-The application KV store does **not** gain namespace isolation from this Raft prefix. Current listing/snapshot creation scan the application DB, and snapshot restoration calls `FLUSHDB`. Do not share that DB with other applications. Raft state/log TTL and WAL recovery also have known durability failures; neither a successful response nor the presence of a WAL establishes power-loss durability.
+The application hash name is `kv:` + `JSON.stringify([clusterId, nodeId])` + `:data`. Reserve that key and its `:restore:` suffix for this node. Keys are fields inside the hash. Snapshots contain only these fields. A restore replaces that hash atomically or removes it for an empty snapshot.
+
+**Upgrade from the unscoped layout.** Stop writers and back up Redis, Raft files and encryption keys. Old raw keys are never scanned or adopted. Export an explicit allowlist of application keys through the old API while it is readable, then replay their string values through the new leader in a fresh cluster. Verify values and counts before switching clients. Keep the old deployment intact for rollback. Nonempty legacy snapshots may contain unrelated secrets and are rejected. No migration runs at startup.
 
 ## Errors and troubleshooting
 
@@ -278,7 +280,7 @@ The application KV store does **not** gain namespace isolation from this Raft pr
 | GET returns JSON `null`                                        | Key absent; this is `200`, not `404`.                                                                                                                                                     |
 | SDK says `expected never, received object`                     | Regenerate the SDK against this server to update the POST schema.                                                                                                                       |
 | Readiness is failing but liveness is OK                        | Readiness performs a write and consensus check; process reachability alone is not readiness.                                                                                              |
-| Unrelated keys appear / data disappears on restore             | Application DB isolation defect; use a dedicated database/instance.                                                                                                                       |
+| Data missing after an upgrade | Verify cluster and node IDs, Redis DB and migration from the unscoped layout. |
 
 Development commands from this package: `bun run build`, `bun run test:unit`, `bun run test:types`, `bun run lint`. Integration/HTTP contract tests use Docker (`bun run test run`) and retain known failures documented in the [audit](../../docs/raft-spec-audit.md). This README documents current behavior; it does not mark those defects as repaired.
 

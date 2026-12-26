@@ -1,6 +1,7 @@
 import type { ConfigService } from "@nestjs/config";
 import type { Redis } from "ioredis";
 import IORedis from "ioredis";
+import { ConfigHelper } from "../utils/config-helper";
 import { ENV_KEYS, DEFAULT_CONFIG } from "./constants";
 
 export interface RedisConfig {
@@ -24,6 +25,7 @@ export class RedisConfigFactory {
         DEFAULT_CONFIG.REDIS.PORT,
       ),
       password: configService.get<string>(ENV_KEYS.REDIS_PASSWORD),
+      keyPrefix: `kv:${JSON.stringify([ConfigHelper.getClusterId(configService), ConfigHelper.getNodeId(configService)])}:`,
       db: configService.get<number>(
         ENV_KEYS.REDIS_DB,
         DEFAULT_CONFIG.REDIS.DB.KV_STORE,

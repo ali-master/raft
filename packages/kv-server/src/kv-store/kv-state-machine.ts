@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { OnApplicationShutdown } from "@nestjs/common";
 import type { StateMachine } from "@usex/raft";
@@ -13,18 +14,21 @@ export interface KVOperation {
 }
 
 export interface KVSnapshot {
+  version: 1;
   data: Record<string, string>;
   timestamp: number;
 }
 
 @Injectable()
 export class KVStateMachine implements StateMachine, OnApplicationShutdown {
-  private redis: Redis;
+  private readonly redis: Redis;
+  private readonly dataKey: string;
 
   constructor(
     private readonly encryptionService: EncryptionService,
     redisConfig: RedisConfig,
   ) {
+    this.dataKey = `${redisConfig.keyPrefix ?? "kv:"}data`;
     this.redis = RedisConfigFactory.createRedisInstance(redisConfig);
   }
 
@@ -42,12 +46,12 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
           throw new Error("Value is required for SET operation");
         }
         const encryptedValue = this.encryptionService.encrypt(operation.value);
-        await this.redis.set(operation.key, encryptedValue);
+        await this.redis.hset(this.dataKey, operation.key, encryptedValue);
         break;
       }
 
       case "DELETE":
-        await this.redis.del(operation.key);
+        await this.redis.hdel(this.dataKey, operation.key);
         break;
 
       default:
@@ -56,18 +60,9 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   }
 
   async getSnapshotData(): Promise<Buffer> {
-    const keys = await this.redis.keys("*");
-    const data: Record<string, string> = {};
-
-    for (const key of keys) {
-      const value = await this.redis.get(key);
-      if (value) {
-        data[key] = value;
-      }
-    }
-
     const snapshot: KVSnapshot = {
-      data,
+      version: 1,
+      data: await this.redis.hgetall(this.dataKey),
       timestamp: Date.now(),
     };
 
@@ -77,21 +72,48 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   async applySnapshot(data: Buffer): Promise<void> {
     const snapshot: KVSnapshot = JSON.parse(data.toString());
 
-    await this.redis.flushdb();
-
-    for (const [key, value] of Object.entries(snapshot.data)) {
-      await this.redis.set(key, value);
+    if (
+      !snapshot?.data ||
+      typeof snapshot.data !== "object" ||
+      Array.isArray(snapshot.data) ||
+      !Number.isSafeInteger(snapshot.timestamp) ||
+      snapshot.timestamp < 0
+    ) {
+      throw new Error("Invalid KV snapshot");
+    }
+    const entries = Object.entries(snapshot.data);
+    if (
+      (snapshot.version !== 1 &&
+        (snapshot.version !== undefined || entries.length)) ||
+      entries.some(([, value]) => typeof value !== "string" || !value)
+    ) {
+      throw new Error("Invalid or unscoped KV snapshot");
+    }
+    if (!entries.length) {
+      await this.redis.del(this.dataKey);
+      return;
+    }
+    // A failed insertion must leave the previous hash intact.
+    const staging = `${this.dataKey}:restore:${randomUUID()}`;
+    try {
+      for (let i = 0; i < entries.length; i += 512) {
+        await this.redis.hset(staging, ...entries.slice(i, i + 512).flat());
+      }
+      await this.redis.rename(staging, this.dataKey);
+    } catch (error) {
+      await this.redis.del(staging);
+      throw error;
     }
   }
 
   async getValue(key: string): Promise<string | null> {
-    const encryptedValue = await this.redis.get(key);
+    const encryptedValue = await this.redis.hget(this.dataKey, key);
     if (!encryptedValue) return null;
     return this.encryptionService.decrypt(encryptedValue);
   }
 
   async listKeys(): Promise<string[]> {
-    return this.redis.keys("*");
+    return this.redis.hkeys(this.dataKey);
   }
 
   async cleanup(): Promise<void> {

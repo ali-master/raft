@@ -159,3 +159,11 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 Generate against the running server after upgrading. The SDK workspace tracks generator settings and leaves output local. A present value uses text/plain, absence uses JSON null and listing returns a JSON string array. POST requires a string value and rejects extra fields. Successful writes and deletes have no body.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t SDK` with Docker. It generates and compiles a fresh client, checks the schema, and exercises writes, reads, missing keys and listing over HTTP with validators enabled.
+
+## KV storage and restore
+
+Each cluster and node pair now owns a Redis hash. HKEYS and HGETALL read only that hash. Restore validates all fields, builds a separate hash in batches and renames it over the old one. Empty snapshots delete only the owned hash. A crash during staging can leave an unused restore key. Use a single standalone Redis database for the atomic rename.
+
+This is a storage layout change. See [migration instructions](../packages/kv-server/README.md) before upgrading. Unscoped legacy snapshots with contents are rejected. No raw application or unrelated keys are migrated or removed automatically.
+
+Run `bun run --cwd packages/kv-server test run` with Docker. Tests cover two application prefixes in one database, arbitrary field names, replacement, invalid input, unrelated keys, real HTTP calls and generated client behavior.
