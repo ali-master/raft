@@ -99,3 +99,20 @@ The leader counts from probe start using monotonic time. Promising voters refuse
 **Clock assumptions.** The fastest monotonic clock must advance at less than twice the rate of the slowest across all hosts, including pauses. Avoid VM suspension, clock resets or environments where that bound is unknown. Use default ReadIndex when these assumptions cannot be met. No clock-drift or physical crash campaign has been run.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/integration/playground-regressions.spec.ts -t "lease promise|leader lease"`. The tests verify configured duration bounds, refusal of votes across a restart, successful voting after expiry, reuse on three voters and a fresh probe after the deadline.
+
+## Multi-Raft
+
+Create one manager per physical node, using a distinct base data directory per node. Use the same base cluster ID and group name on all replicas for a given group. Supply a separate state machine to each group.
+
+```ts
+const manager = new MultiRaft<number>(config)
+const inventory = manager.createGroup("inventory", inventoryCounter, ["a", "b", "c"])
+const orders = manager.createGroup("orders", orderCounter, ["a", "b", "c"])
+await Promise.all([inventory.start(), orders.start()])
+// Route to the elected leader of each group independently.
+await manager.close()
+```
+
+The manager derives unique cluster IDs, key prefixes and directories from the base cluster and group names. Groups share a non-blocking Redis connection. Blocking listeners and response pools are per group. Stopping a node leaves sibling groups running. Close stops all groups and releases shared resources. Create a new manager to reopen the same groups after closing. Transactions and membership changes do not span groups.
+
+Run `bun run --cwd packages/raft test run test/integration/multi-raft.spec.ts`. The test exercises independent leaders with the same node ID, duplicate rejection, a path-like group name, shared connection ownership, stopping one group and recovering both through distinct histories.

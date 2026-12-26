@@ -212,6 +212,8 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 
 To add a node, start that node with a compatible configuration, then call `leader.changeClusterConfiguration([...leader.getPeers(), "node-4"])`. To remove a member, pass the desired remaining member IDs. Transfer leadership first if you want to remove the current leader. A concurrent change is rejected. An elected leader resumes an unfinished joint transition after applying its current-term no-op.
 
+For several independent logs on the same physical node, use [MultiRaft](../../docs/phase-1.md#multi-raft). Each group owns its own voting configuration, application state, snapshot and WAL.
+
 ### Inspection
 
 | Method                                  | Returns / meaning                                                                                      |

@@ -201,7 +201,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private incomingSnapshot: { identity: string; offset: number } | undefined;
   private snapshotTask: Promise<void> | undefined;
 
-  constructor(config: RaftConfiguration, stateMachine: StateMachine<TCommand>) {
+  constructor(
+    config: RaftConfiguration,
+    stateMachine: StateMachine<TCommand>,
+    private readonly sharedStorage?: Redis,
+  ) {
     super();
     for (const value of [
       config.network.batchSize,
@@ -264,7 +268,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       redisOptions.password = config.redis.password;
     }
 
-    this.storage = new Redis(redisOptions);
+    this.storage = sharedStorage ?? new Redis(redisOptions);
 
     this.log = new RaftLog<TCommand>(
       this.storage,
@@ -506,12 +510,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         await this.storage.del(
           `raft:cluster:${this.config.clusterId}:queue:${this.config.nodeId}`,
         );
-        const ended = new Promise<void>((resolve) =>
-          this.storage.once("end", resolve),
-        );
-        await this.storage.quit();
-        this.storage.disconnect();
-        await ended;
+        if (!this.sharedStorage) {
+          const ended = new Promise<void>((resolve) =>
+            this.storage.once("end", resolve),
+          );
+          await this.storage.quit();
+          this.storage.disconnect();
+          await ended;
+        }
       }
     } catch (error) {
       this.logger.warn("Error closing Redis connection", { error });
