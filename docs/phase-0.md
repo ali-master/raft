@@ -9,3 +9,9 @@ Raft writes term, vote, commit progress and log entries with Redis SET, without 
 Before upgrading, back up each node and inspect its exact state and log keys. Existing timers survive until the key is rewritten. Use Redis PERSIST on verified, still-present consensus keys before their deadlines. If any entries have expired, recover from a verified copy before rejoining the cluster. Configure Redis persistence and avoid eviction. Plan capacity for log retention until compaction.
 
 Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts -t "does not expire|appendEntry"`. The integration check sets a one-second TTL and verifies Redis reports -1 for both key types.
+
+## R2 — Restart with a missing Redis state key
+
+Startup uses the highest recorded term and commit index from Redis and the local WAL. A vote belongs only to its own term. Conflicting votes in the same term stop startup. The node replays committed entries into the state machine before elections begin. Preserve the node's original data directory and identity. An empty WAL cannot reconstruct missing entries.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "recovers term"`. After a clean stop the fixture deletes only its Redis keys, restarts from disk, checks application replay and rejects a second vote in term 7.

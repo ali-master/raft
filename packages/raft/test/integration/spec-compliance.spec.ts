@@ -103,6 +103,7 @@ describe("Raft specification and durable state", () => {
     if (keys.length) await redis.del(...keys);
     const restored = await createNode(config);
     expect(restored.node.getCurrentTerm()).toBe(7);
+    expect(restored.node.getCommitIndex()).toBe(node.getCommitIndex());
     expect(restored.state.values).toEqual([4]);
     expect(
       (

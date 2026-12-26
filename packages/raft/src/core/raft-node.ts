@@ -171,7 +171,22 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       await this.log.initializeWALEngine();
 
       if (!this.initialized) {
-        await this.log.loadFromStorage();
+        const recovered = await this.log.loadFromStorage();
+        if (recovered) {
+          if (recovered.term > this.currentTerm) {
+            this.currentTerm = recovered.term;
+            this.votedFor = recovered.votedFor;
+          } else if (recovered.term === this.currentTerm) {
+            if (
+              this.votedFor && recovered.votedFor &&
+              this.votedFor !== recovered.votedFor
+            ) {
+              throw new RaftStorageException("Conflicting votes in Redis and WAL");
+            }
+            this.votedFor ??= recovered.votedFor;
+          }
+          this.commitIndex = Math.max(this.commitIndex, recovered.commitIndex);
+        }
         this.lastApplied = 0;
         await this.loadLatestSnapshotFromDisk();
         await this.applyCommittedEntries();

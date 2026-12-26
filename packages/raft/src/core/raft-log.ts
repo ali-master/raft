@@ -10,8 +10,8 @@ import {
   RaftReplicationException,
 } from "../exceptions";
 import type { RaftLogger } from "../services";
-import { WALRecovery, WALEngine } from "../persistence";
-import type { WALSnapshot, WALOptions } from "../persistence";
+import { WALRecovery,  WALEngine } from "../persistence";
+import type {WALSnapshot, WALOptions, WALMetadata } from "../persistence";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { calculateChecksum } from "../utils";
@@ -297,7 +297,7 @@ export class RaftLog<TCommand = unknown> {
     await this.storage.set(key, JSON.stringify(entry));
   }
 
-  public async loadFromStorage(): Promise<void> {
+  public async loadFromStorage(): Promise<WALMetadata | undefined> {
     try {
       // Try to recover from WAL first if enabled
       if (this.walRecovery) {
@@ -311,7 +311,8 @@ export class RaftLog<TCommand = unknown> {
           entryCount: this.entries.length,
           nodeId: this.nodeId,
         });
-        return;
+        const { term, votedFor, commitIndex } = recoveryState;
+        return { term, votedFor, commitIndex };
       }
 
       // Fallback to Redis storage
