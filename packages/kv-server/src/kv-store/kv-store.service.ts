@@ -1,4 +1,5 @@
 import {
+  Logger,
   Injectable,
   ConflictException,
   BadRequestException,
@@ -83,7 +84,59 @@ export class KVStoreService {
       this.raft.apply(command),
     );
   }
-  async setValue(key: string, value: string): Promise<void> {
+  private timer?: ReturnType<typeof setInterval>;
+  private sweeping = false;
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      if (!this.sweeping && this.raft.isLeader())
+        void this.expireDue().catch((error) =>
+          Logger.error(error, "KV expiry"),
+        );
+    }, 500);
+    this.timer.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+  async expireDue() {
+    if (this.sweeping || !this.raft.isLeader()) return;
+    this.sweeping = true;
+    try {
+      for (const { key, revision } of this.stateMachine.due(Date.now())) {
+        if (!this.raft.isLeader()) break;
+        await this.stateMachine.transact(
+          [{ type: "DELETE", key }],
+          (command) => this.raft.apply(command),
+          revision,
+        );
+      }
+    } finally {
+      this.sweeping = false;
+    }
+  }
+  async setValue(key: string, value: string, ttlMs?: number): Promise<void> {
+    if (ttlMs !== undefined) {
+      const expiresAt = Date.now() + ttlMs;
+      if (
+        !Number.isSafeInteger(ttlMs) ||
+        ttlMs < 1 ||
+        !Number.isSafeInteger(expiresAt)
+      )
+        throw new BadRequestException("Invalid TTL");
+      await this.stateMachine.transact(
+        [
+          {
+            type: "SET",
+            key,
+            value: this.encryptionService.encrypt(value),
+            expiresAt,
+          },
+        ],
+        (command) => this.raft.apply(command),
+      );
+      await this.eventBus.publish(new ValueSetEvent(key));
+      return;
+    }
     const encryptedValue = this.encryptionService.encrypt(value);
     await this.commandBus.execute(new SetValueCommand(key, encryptedValue));
     await this.eventBus.publish(new ValueSetEvent(key));

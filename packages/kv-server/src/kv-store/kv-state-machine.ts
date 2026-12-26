@@ -12,6 +12,7 @@ export interface KVOperation {
   type: "SET" | "DELETE";
   key: string;
   value?: string;
+  expiresAt?: number;
 }
 
 interface Transaction {
@@ -29,6 +30,10 @@ export function validChanges(changes: KVOperation[]) {
       (item) =>
         typeof item?.key === "string" &&
         item.key.length > 0 &&
+        (item.expiresAt === undefined ||
+          (item.type === "SET" &&
+            Number.isSafeInteger(item.expiresAt) &&
+            item.expiresAt > 0)) &&
         (item.type === "SET"
           ? typeof item.value === "string"
           : item.type === "DELETE" && item.value === undefined),
@@ -45,6 +50,7 @@ export interface KVSnapshot {
 }
 
 interface Version {
+  expiresAt?: number;
   revision: number;
   value: string | null;
 }
@@ -77,6 +83,10 @@ function restoreHistory(snapshot: KVSnapshot) {
         !Number.isSafeInteger(entry?.revision) ||
         entry.revision <= previous ||
         entry.revision > revision ||
+        (entry.expiresAt !== undefined &&
+          (entry.value === null ||
+            !Number.isSafeInteger(entry.expiresAt) ||
+            entry.expiresAt < 1)) ||
         (entry.value !== null &&
           (typeof entry.value !== "string" || !entry.value))
       )
@@ -160,9 +170,30 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       this.pending.delete(id);
     }
   }
-  private record(key: string, value: string | null) {
+  private readonly deadlines = new Map<string, number>();
+  due(now: number) {
+    const result: Array<{ key: string; revision: number }> = [];
+    for (const [key, deadline] of this.deadlines) {
+      if (deadline <= now) {
+        const chain = this.history.get(key)!;
+        result.push({ key, revision: chain[chain.length - 1]!.revision });
+        if (result.length >= 64) break;
+      }
+    }
+    return result;
+  }
+  private restoreDeadlines() {
+    this.deadlines.clear();
+    for (const [key, versions] of this.history) {
+      const expires = versions[versions.length - 1]!.expiresAt;
+      if (expires) this.deadlines.set(key, expires);
+    }
+  }
+  private record(key: string, value: string | null, expiresAt?: number) {
+    if (expiresAt) this.deadlines.set(key, expiresAt);
+    else this.deadlines.delete(key);
     const chain = this.history.get(key) ?? [];
-    chain.push({ revision: this.revision, value });
+    chain.push({ revision: this.revision, value, expiresAt });
     this.history.set(key, chain);
   }
 
@@ -205,6 +236,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     }
     const rows = changes.map((item) => ({
       key: item.key,
+      expiresAt: item.expiresAt,
       value:
         item.type === "SET"
           ? this.encryptionService.encrypt(item.value!)
@@ -219,7 +251,8 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     if (!replies || replies.some(([err]) => err))
       throw new Error("Redis rejected KV transaction");
     this.revision++;
-    for (const { key, value } of rows) this.record(key, value);
+    for (const { key, value, expiresAt } of rows)
+      this.record(key, value, expiresAt);
     if (transaction) this.pending.get(transaction.id)?.(true);
     this.changes.next({
       revision: this.revision,
@@ -265,6 +298,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     if (!entries.length) {
       await this.redis.del(this.dataKey);
       this.history = restore.history;
+      this.restoreDeadlines();
       this.revision = restore.revision;
       this.changes.next({ revision: this.revision, changes: null });
       return;
@@ -277,6 +311,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       }
       await this.redis.rename(staging, this.dataKey);
       this.history = restore.history;
+      this.restoreDeadlines();
       this.revision = restore.revision;
       this.changes.next({ revision: this.revision, changes: null });
     } catch (error) {

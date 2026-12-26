@@ -22,7 +22,9 @@ import { Type } from "class-transformer";
 import {
   ValidateNested,
   ValidateIf,
+  Min,
   IsString,
+  IsInt,
   IsIn,
   IsArray,
   ArrayMinSize,
@@ -74,11 +76,16 @@ class TransactionBody {
   changes!: Change[];
 }
 class SetValueBody {
+  @ValidateIf((obj: SetValueBody) => obj.ttlMs !== undefined)
+  @IsInt()
+  @Min(1)
+  ttlMs?: number;
   @IsString()
   value!: string;
 }
 
-class CompareBody extends SetValueBody {
+class CompareBody {
+  @IsString() value!: string;
   @Allow() expected!: string | number | null;
 }
 @ApiTags("KV Store")
@@ -194,7 +201,10 @@ export class KVStoreController {
     schema: {
       type: "object",
       required: ["value"],
-      properties: { value: { type: "string" } },
+      properties: {
+        value: { type: "string" },
+        ttlMs: { type: "integer", minimum: 1 },
+      },
       additionalProperties: false,
     },
   })
@@ -204,7 +214,7 @@ export class KVStoreController {
     @Param("key") key: string,
     @Body() body: SetValueBody,
   ): Promise<void> {
-    await this.kvStoreService.setValue(key, body.value);
+    await this.kvStoreService.setValue(key, body.value, body.ttlMs);
   }
 
   @Get(":key/at/:revision")

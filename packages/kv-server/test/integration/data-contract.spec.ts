@@ -517,7 +517,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("streams filtered applied changes through Fastify SSE and releases the subscription", async () => {
     const signal = AbortSignal.timeout(4500);
-    const response = await fetch(`${baseUrl  }/kv/events/watch?prefix=watch-`, {
+    const response = await fetch(`${baseUrl}/kv/events/watch?prefix=watch-`, {
       signal,
     });
     expect(response.status).toBe(200);
@@ -556,5 +556,49 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(seen).toHaveLength(2);
     expect(() => kv.watch("single", "other")).toThrow();
     expect(() => kv.watch()).toThrow();
+  });
+
+  it("expires keys by replicated revision and protects concurrent overwrites", async () => {
+    const put = (ttlMs: unknown) =>
+      fetch(`${baseUrl  }/kv/ttl-key`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: "short", ttlMs }),
+      });
+    for (const ttl of [0, null, -1, 1.1, "2"])
+      expect((await put(ttl)).status).toBe(400);
+    expect((await put(200)).status).toBe(201);
+    const revision = kv.history("ttl-key").revision;
+    await vi.waitFor(
+      async () => expect(await kv.getValue("ttl-key")).toBeNull(),
+      { timeout: 4000 },
+    );
+    expect(kv.at("ttl-key", revision).value).toBe("short");
+    expect(kv.history("ttl-key").versions.slice(-1)[0]?.deleted).toBe(true);
+    await kv.setValue("ttl-key", "old", 30000);
+    const old = kv.history("ttl-key").revision;
+    await kv.setValue("ttl-key", "new");
+    expect((await kv.compareAndSwap("ttl-key", old, "wrong")).applied).toBe(
+      false,
+    );
+    expect(await kv.getValue("ttl-key")).toBe("new");
+    const expiry = Date.now() + 30000;
+    await isolatedState.apply(
+      JSON.stringify({
+        type: "SET",
+        key: "deadline",
+        value: "v",
+        expiresAt: expiry,
+      }),
+    );
+    const saved = await isolatedState.getSnapshotData();
+    await isolatedState.apply(
+      JSON.stringify({ type: "DELETE", key: "deadline" }),
+    );
+    expect(isolatedState.due(expiry)).toEqual([]);
+    await isolatedState.applySnapshot(saved);
+    expect(isolatedState.due(expiry)).toEqual([
+      { key: "deadline", revision: isolatedState.getRevision() },
+    ]);
   });
 });
