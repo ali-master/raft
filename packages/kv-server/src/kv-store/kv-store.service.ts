@@ -3,6 +3,8 @@ import {
   ConflictException,
   BadRequestException,
 } from "@nestjs/common";
+import { Observable } from "rxjs";
+import type { MessageEvent } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
 import { RaftService } from "../raft/raft.service";
 import { validChanges, KVStateMachine } from "./kv-state-machine";
@@ -111,6 +113,45 @@ export class KVStoreService {
           ? null
           : this.encryptionService.decrypt(record.value),
     };
+  }
+  watch(key?: string, prefix?: string) {
+    if (
+      (key === undefined) === (prefix === undefined) ||
+      typeof (key ?? prefix) !== "string" ||
+      key === ""
+    )
+      throw new BadRequestException("Choose a key or prefix");
+    return new Observable<MessageEvent>((subscriber) => {
+      const subscription = this.stateMachine.events.subscribe({
+        next: ({ revision, changes }) => {
+          if (changes === null) {
+            subscriber.next({
+              type: "reset",
+              id: String(revision),
+              data: { revision },
+            });
+            return;
+          }
+          const selected = changes.filter((item) =>
+            key !== undefined ? item.key === key : item.key.startsWith(prefix!),
+          );
+          if (selected.length)
+            subscriber.next({
+              type: "change",
+              id: String(revision),
+              data: { revision, changes: selected },
+            });
+        },
+        complete: () => subscriber.complete(),
+      });
+      const revision = this.stateMachine.getRevision();
+      subscriber.next({
+        type: "ready",
+        id: String(revision),
+        data: { revision },
+      });
+      return () => subscription.unsubscribe();
+    });
   }
   history(key: string) {
     return {

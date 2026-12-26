@@ -55,3 +55,11 @@ POST `/kv/actions/batch` with `{"keys":["a","missing","a"],"changes":[{"type":"S
 The response has one revision and an ordered array of items with key, modified revision and value. Missing values are null and repeated read keys retain their positions. A mixed request reads at the applied write revision even if later operations already changed the key.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify validation before writes, ordering, duplicates, missing keys and revision consistency.
+
+## Watch API
+
+Open `GET /kv/events/watch?key=orders%3A1` or `GET /kv/events/watch?prefix=orders%3A` using EventSource. Specify one selector. An empty prefix watches all keys. For a terminal smoke test run `curl -N 'http://127.0.0.1:3000/kv/events/watch?prefix=orders%3A'`.
+
+The initial `ready` event contains the local revision. A `change` event includes a revision and a filtered array of key and deleted fields for one applied mutation or transaction. No values are included. Use a historical read for a value at the event revision. A `reset` indicates snapshot installation. Refresh your view on reset and reconnect. Event IDs are KV revisions. This live stream does not replay missed events or honor Last-Event-ID. Subscribe before loading your initial view and reconcile changes newer than that view. Close idle clients and disable proxy response buffering.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for a live Fastify stream, transactional filtering, exact-key subscription and cancellation.

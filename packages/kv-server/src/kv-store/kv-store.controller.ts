@@ -1,4 +1,5 @@
 import {
+  Sse,
   Query,
   Post,
   ParseIntPipe,
@@ -227,6 +228,19 @@ export class KVStoreController {
     @Param("revision", ParseIntPipe) revision: number,
   ) {
     return this.kvStoreService.at(key, revision);
+  }
+  @Sse("events/watch")
+  @ApiOperation({
+    summary: "Stream local applied changes as server-sent events",
+  })
+  @ApiQuery({ name: "key", required: false, type: String })
+  @ApiQuery({ name: "prefix", required: false, type: String })
+  @ApiResponse({
+    status: 200,
+    content: { "text/event-stream": { schema: { type: "string" } } },
+  })
+  watch(@Query("key") key?: string, @Query("prefix") prefix?: string) {
+    return this.kvStoreService.watch(key, prefix);
   }
   @Get(":key/history")
   @ApiOperation({ summary: "List applied key revisions and deletion markers" })

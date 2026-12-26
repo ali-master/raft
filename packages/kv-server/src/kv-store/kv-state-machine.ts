@@ -1,3 +1,4 @@
+import { Subject } from "rxjs";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { OnApplicationShutdown } from "@nestjs/common";
@@ -97,6 +98,11 @@ function restoreHistory(snapshot: KVSnapshot) {
 export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   private readonly redis: Redis;
   private readonly dataKey: string;
+  private readonly changes = new Subject<{
+    revision: number;
+    changes: Array<{ key: string; deleted: boolean }> | null;
+  }>();
+  readonly events = this.changes.asObservable();
   private history = new Map<string, Version[]>();
   private revision = 0;
 
@@ -215,6 +221,10 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     this.revision++;
     for (const { key, value } of rows) this.record(key, value);
     if (transaction) this.pending.get(transaction.id)?.(true);
+    this.changes.next({
+      revision: this.revision,
+      changes: rows.map(({ key, value }) => ({ key, deleted: value === null })),
+    });
   }
 
   async getSnapshotData(): Promise<Buffer> {
@@ -256,6 +266,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       await this.redis.del(this.dataKey);
       this.history = restore.history;
       this.revision = restore.revision;
+      this.changes.next({ revision: this.revision, changes: null });
       return;
     }
     // A failed insertion must leave the previous hash intact.
@@ -267,6 +278,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       await this.redis.rename(staging, this.dataKey);
       this.history = restore.history;
       this.revision = restore.revision;
+      this.changes.next({ revision: this.revision, changes: null });
     } catch (error) {
       await this.redis.del(staging);
       throw error;
@@ -284,6 +296,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   }
 
   async cleanup(): Promise<void> {
+    this.changes.complete();
     await this.redis.quit();
   }
 

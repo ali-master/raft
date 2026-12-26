@@ -490,7 +490,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("returns ordered batch reads from the written revision including duplicates and misses", async () => {
     const batch = (body: unknown) =>
-      fetch(`${baseUrl  }/kv/actions/batch`, {
+      fetch(`${baseUrl}/kv/actions/batch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -513,5 +513,48 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(items[0].modified).toBe(revision);
     expect(items[1].modified).toBeNull();
     expect(await (await batch({ keys })).json()).toEqual({ revision, items });
+  });
+
+  it("streams filtered applied changes through Fastify SSE and releases the subscription", async () => {
+    const signal = AbortSignal.timeout(4500);
+    const response = await fetch(`${baseUrl  }/kv/events/watch?prefix=watch-`, {
+      signal,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const until = async (part: string) => {
+      while (!text.includes(part)) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("SSE ended");
+        text += decoder.decode(value, { stream: true });
+      }
+    };
+    try {
+      await until("event: ready");
+      await kv.transaction([
+        { key: "watch-a", type: "SET", value: "private" },
+        { key: "ignored", type: "SET", value: "secret" },
+        { key: "watch-b", type: "DELETE" },
+      ]);
+      await until("watch-b");
+      expect(text).toContain("watch-a");
+      expect(text).not.toContain("private");
+      expect(text).not.toContain("ignored");
+      expect(text.match(/event: change/g)).toHaveLength(1);
+    } finally {
+      await reader.cancel();
+    }
+    const seen: unknown[] = [];
+    const sub = kv.watch("single").subscribe((e) => seen.push(e));
+    await kv.setValue("single-x", "x");
+    await kv.setValue("single", "y");
+    sub.unsubscribe();
+    await kv.deleteValue("single");
+    expect(seen).toHaveLength(2);
+    expect(() => kv.watch("single", "other")).toThrow();
+    expect(() => kv.watch()).toThrow();
   });
 });
