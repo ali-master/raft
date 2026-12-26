@@ -19,6 +19,7 @@ import {
   IsArray,
   ArrayMinSize,
   ArrayMaxSize,
+  Allow,
 } from "class-validator";
 
 class Change {
@@ -41,11 +42,47 @@ class SetValueBody {
   value!: string;
 }
 
+class CompareBody extends SetValueBody {
+  @Allow() expected!: string | number | null;
+}
 @ApiTags("KV Store")
 @Controller("kv")
 export class KVStoreController {
   constructor(private readonly kvStoreService: KVStoreService) {}
 
+  @Post(":key/cas")
+  @ApiOperation({
+    summary: "Set only when the current value, absence or revision matches",
+  })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["value", "expected"],
+      properties: {
+        value: { type: "string" },
+        expected: {
+          oneOf: [
+            { type: "integer", minimum: 0 },
+            { type: "string", nullable: true },
+          ],
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["applied", "revision"],
+      properties: {
+        applied: { type: "boolean" },
+        revision: { type: "integer" },
+      },
+    },
+  })
+  compareAndSwap(@Param("key") key: string, @Body() body: CompareBody) {
+    return this.kvStoreService.compareAndSwap(key, body.expected, body.value);
+  }
   @Post("actions/transaction")
   @ApiOperation({ summary: "Apply distinct changes at a single KV revision" })
   @ApiBody({

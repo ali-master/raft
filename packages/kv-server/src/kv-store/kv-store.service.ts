@@ -5,12 +5,8 @@ import {
 } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
 import { RaftService } from "../raft/raft.service";
-import {
-  validChanges,
-  KVStateMachine
-  
-} from "./kv-state-machine";
-import type {KVOperation} from "./kv-state-machine";
+import { validChanges, KVStateMachine } from "./kv-state-machine";
+import type { KVOperation } from "./kv-state-machine";
 import { EncryptionService } from "../encryption/encryption.service";
 import { SetValueCommand } from "./commands/set-value.command";
 import { GetValueQuery } from "./queries/get-value.query";
@@ -30,6 +26,27 @@ export class KVStoreService {
     private readonly raft: RaftService,
   ) {}
 
+  async compareAndSwap(
+    key: string,
+    expected: string | number | null,
+    value: string,
+  ) {
+    if (
+      !key ||
+      typeof value !== "string" ||
+      (expected !== null &&
+        typeof expected !== "string" &&
+        (!Number.isSafeInteger(expected) || expected < 0))
+    )
+      throw new BadRequestException("Expected a revision, string or null");
+    return this.stateMachine.transact(
+      [{ type: "SET", key, value: this.encryptionService.encrypt(value) }],
+      (command) => this.raft.apply(command),
+      typeof expected === "string"
+        ? this.encryptionService.encrypt(expected)
+        : expected,
+    );
+  }
   async transaction(changes: KVOperation[]) {
     if (!validChanges(changes))
       throw new BadRequestException(

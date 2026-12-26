@@ -33,3 +33,11 @@ A batch contains 1 to 256 distinct nonempty keys. SET requires a string, includi
 Keep the Redis hash exclusive to this application. Redis execution errors are surfaced and require reconciliation before continuing. MULTI/EXEC prevents interleaved access but does not roll back arbitrary Redis runtime errors. Ordinary per-key CQRS notifications are separate from transactional updates.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify malformed inputs, atomic visibility by revision, empty strings, deletes and SDK generation.
+
+## Compare and swap
+
+POST `/kv/{key}/cas` with `{"expected":12,"value":"new"}` to replace a key whose latest change has revision 12. A numeric expectation checks that key's modification revision, including a deletion marker. A string compares the current plaintext value. Null matches a missing or deleted key. A missing field, negative number or invalid type returns HTTP 400. Expected and replacement strings are encrypted before replication.
+
+The state machine evaluates the condition at apply time. Both outcomes return HTTP 201 with `{ applied, revision }`. A mismatch consumes a Raft log position but leaves the KV revision unchanged. For example, after a failed comparison, fetch history again before deciding whether to retry.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check two concurrent writers, value and absence checks and invalid inputs.

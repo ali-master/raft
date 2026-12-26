@@ -411,7 +411,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("applies distinct transactional changes at one revision and rejects malformed batches", async () => {
     const submit = (changes: unknown) =>
-      fetch(`${baseUrl  }/kv/actions/transaction`, {
+      fetch(`${baseUrl}/kv/actions/transaction`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changes }),
@@ -442,5 +442,34 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(kv.at("tx-b", before).value).toBe("before");
     expect(await kv.getValue("tx-a")).toBe("");
     expect(await kv.getValue("tx-b")).toBeNull();
+  });
+
+  it("serializes racing CAS by version, value or absence and leaves mismatches unchanged", async () => {
+    const cas = (expected: unknown, value: string) =>
+      fetch(`${baseUrl  }/kv/cas-key/cas`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expected, value }),
+      });
+    for (const bad of [undefined, {}, false, -1, 1.2])
+      expect((await cas(bad, "x")).status).toBe(400);
+    const initial = await (await cas(null, "")).json();
+    expect(initial.applied).toBe(true);
+    expect(await (await cas(null, "y")).json()).toEqual({
+      applied: false,
+      revision: initial.revision,
+    });
+    const matched = await (await cas("", "compare-private")).json();
+    expect(matched.applied).toBe(true);
+    const results = await Promise.all(
+      ["a", "b"].map(async (v) => (await cas(matched.revision, v)).json()),
+    );
+    expect(results.filter((x) => x.applied)).toHaveLength(1);
+    expect(kv.history("cas-key").revision).toBe(matched.revision + 1);
+    expect(["a", "b"]).toContain(await kv.getValue("cas-key"));
+    expect(await (await cas("mismatch", "z")).json()).toEqual({
+      applied: false,
+      revision: matched.revision + 1,
+    });
   });
 });

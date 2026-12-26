@@ -17,6 +17,7 @@ interface Transaction {
   type: "TRANSACTION";
   id: string;
   changes: KVOperation[];
+  expected?: string | number | null;
 }
 export function validChanges(changes: KVOperation[]) {
   return (
@@ -134,6 +135,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
   async transact(
     changes: KVOperation[],
     submit: (command: string) => Promise<void>,
+    expected?: string | number | null,
   ) {
     const id = randomUUID();
     const receipt: { applied?: boolean; revision?: number } = {};
@@ -142,7 +144,9 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       receipt.revision = this.revision;
     });
     try {
-      await submit(JSON.stringify({ type: "TRANSACTION", id, changes }));
+      await submit(
+        JSON.stringify({ type: "TRANSACTION", id, changes, expected }),
+      );
       if (receipt.applied === undefined)
         throw new Error("Missing transaction outcome");
       return { applied: receipt.applied, revision: receipt.revision! };
@@ -177,6 +181,22 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       operation.type === "TRANSACTION" ? operation.changes : [operation];
     if (!validChanges(changes) || this.revision === Number.MAX_SAFE_INTEGER)
       throw new Error("Invalid KV mutation");
+    if (transaction && transaction.expected !== undefined) {
+      const expected = transaction.expected;
+      const { value, modified } = this.at(changes[0]!.key, this.revision);
+      const matches =
+        typeof expected === "number"
+          ? modified === expected
+          : expected === null
+            ? value === null
+            : value !== null &&
+              this.encryptionService.decrypt(value) ===
+                this.encryptionService.decrypt(expected);
+      if (!matches) {
+        this.pending.get(transaction.id)?.(false);
+        return;
+      }
+    }
     const rows = changes.map((item) => ({
       key: item.key,
       value:
