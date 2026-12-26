@@ -99,3 +99,9 @@ Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/inte
 For checksummed transfers the follower records its byte count and identity in install.part.offset alongside install.part. On reconnect the leader sends the initial chunk again. When the saved length, leader, term, boundary, configuration and checksum match, the receiver returns the existing position. The sender skips acknowledged interior chunks. The receiver verifies the full content before installation. If the checkpoint is missing or inconsistent the next initial request starts fresh. This mechanism supersedes the phase-zero restart restriction for checksummed transfers. Legacy transfers restart at zero.
 
 Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/integration/spec-compliance.spec.ts -t "snapshot transfer|TCP|chunks"`. One case restarts the receiving node after two pieces. Another drops the second acknowledgement on a real TCP connection. The observed offsets are 0, 32768, 0 and 65536.
+
+## WAL compression
+
+Set `persistence.walCompression: true` to enable gzip for large records when it reduces stored bytes. Each compressed line begins with gz1 and a colon. Readers handle plain and compressed records together, including after the option is disabled. The original decoded entry still goes through checksum verification. The writer leaves records over 64 MiB uncompressed to match the decompression bound. Compression consumes CPU in the serialized persistence path. Benchmark your workload before enabling it.
+
+Back up files and upgrade readers first. Older binaries cannot read compressed records. Turning off compression does not rewrite existing segments. Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts test/persistence/wal-recovery.spec.ts` to verify mixed recovery, byte reduction, corruption rejection and existing WAL behavior.

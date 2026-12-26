@@ -56,6 +56,7 @@ export interface PersistenceConfig {
   snapshotInterval: number;
   dataDir: string;
   walEnabled: boolean;
+  walCompression?: boolean;
   walSizeLimit: number;
 }
 

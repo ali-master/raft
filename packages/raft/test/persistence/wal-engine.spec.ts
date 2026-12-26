@@ -45,6 +45,48 @@ describe("wALEngine", () => {
     }
   });
 
+  it("replays mixed compressed WAL records and stops on corruption", async () => {
+    await walEngine.appendMetadata({ term: 1, commitIndex: 0, votedFor: "n" });
+    await walEngine.close();
+    const writer = new WALEngine(
+      { ...walOptions, compressionEnabled: true },
+      logger,
+    );
+    await writer.initialize();
+    const text = "سلام".repeat(4096);
+    await writer.appendLogEntry({
+      index: 1,
+      term: 1,
+      commandType: RaftCommandType.APPLICATION,
+      commandPayload: text,
+      timestamp: new Date(),
+      checksum: "sum",
+    });
+    await writer.close();
+    const reader = new WALEngine(walOptions, logger);
+    await reader.initialize();
+    const entries = await reader.readEntries(0);
+    expect(entries).toHaveLength(2);
+    expect(entries[1]?.data).toMatchObject({ commandPayload: text });
+    await reader.close();
+    const files = (await fs.readdir(testDataDir)).filter((f) =>
+      f.endsWith(".wal"),
+    );
+    let corrupt = false;
+    for (const file of files) {
+      const name = path.join(testDataDir, file);
+      const content = await fs.readFile(name, "utf8");
+      if (!content.includes("gz1:")) continue;
+      expect(Buffer.byteLength(content)).toBeLessThan(Buffer.byteLength(text));
+      await fs.writeFile(name, content.replace(/gz1:..../, "gz1:AAAA"));
+      corrupt = true;
+    }
+    expect(corrupt).toBe(true);
+    await expect(
+      new WALEngine(walOptions, logger).initialize(),
+    ).rejects.toThrow();
+  });
+
   describe("appendLogEntry", () => {
     it("should append log entries successfully", async () => {
       const logEntry: LogEntry = {

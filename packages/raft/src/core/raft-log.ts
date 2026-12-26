@@ -1,9 +1,11 @@
-import type { RaftStorage,
+import type {
+  RaftStorage,
   RaftConfiguration,
   RaftCommandType,
   LogEntry,
   ConfigurationChangePayload,
-  AppendEntriesResponse } from "../types";
+  AppendEntriesResponse,
+} from "../types";
 import {
   RaftValidationException,
   RaftReplicationException,
@@ -381,7 +383,7 @@ export class RaftLog<TCommand = unknown> {
       maxSegmentSize: 10 * 1024 * 1024, // 10MB
       maxWalSize: this.config.persistence.walSizeLimit,
       syncInterval: 0, // Acknowledgements must wait for the local WAL.
-      compressionEnabled: false,
+      compressionEnabled: this.config.persistence.walCompression ?? false,
       checksumEnabled: true,
     };
 

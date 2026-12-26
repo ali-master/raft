@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from "node:zlib";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
@@ -14,6 +15,8 @@ import type {
 import { WALSegmentStatus, WALEntryType } from "./wal-types";
 import type { RaftLogger } from "../services";
 import { calculateChecksum } from "../utils";
+
+const maxCompressedRecordBytes = 64 * 1024 * 1024;
 
 export class WALEngine<TCommand = unknown> extends EventEmitter {
   private readonly options: WALOptions;
@@ -301,7 +304,16 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
       data: this.serializeData(entry.data),
     };
 
-    const data = `${JSON.stringify(serializedEntry)}\n`;
+    let record = JSON.stringify(serializedEntry);
+    if (
+      this.options.compressionEnabled &&
+      record.length >= 512 &&
+      Buffer.byteLength(record) <= maxCompressedRecordBytes
+    ) {
+      const compressed = `gz1:${  gzipSync(record).toString("base64")}`;
+      if (compressed.length < Buffer.byteLength(record)) record = compressed;
+    }
+    const data = `${record  }\n`;
 
     const file = await fs.open(segmentPath, "a");
     try {
@@ -350,7 +362,12 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     const entries: WALEntry[] = [];
     for (const line of content.split("\n")) {
       if (!line) continue;
-      const entry = JSON.parse(line) as WALEntry;
+      const json = line.startsWith("gz1:")
+        ? gunzipSync(Buffer.from(line.slice(4), "base64"), {
+            maxOutputLength: maxCompressedRecordBytes,
+          }).toString("utf8")
+        : line;
+      const entry = JSON.parse(json) as WALEntry;
       if (
         !Object.values(WALEntryType).includes(entry.type) ||
         !Number.isSafeInteger(entry.sequence) ||
