@@ -13,3 +13,9 @@ return { index, value }
 A leader must first commit its current-term no-op. Each call probes voters with a fresh empty AppendEntries at the captured commit index. Weighted and joint quorum rules are shared with elections. The leader checks local application, membership and term again after replies. No log entry is proposed. An unavailable peer can delay completion until the transport timeout. On rejection, find the current leader and retry the entire read. Direct local reads still allow stale data.
 
 Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t ReadIndex`. A three-member cluster verifies the applied value after compaction, unchanged log length, follower rejection and loss of both followers.
+
+## Check quorum
+
+Set `checkQuorum: true` on all nodes to demote a leader that loses recent contact with a voting majority. The default is off for compatibility. Heartbeat ticks use the upper election timeout as both the initial grace period and the rolling window. Only current-term replication and snapshot responses count. A stale discovery registration cannot sustain leadership. A lagging voter can still confirm contact by rejecting an inconsistent prefix. Contacts are cleared on each election. Both majorities are required in joint consensus.
+
+Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t checkQuorum`. A three-voter cluster keeps leadership with one stopped follower, then steps down and rejects writes when both followers stop. Membership remains unchanged. This check is independent of the fresh ReadIndex barrier.

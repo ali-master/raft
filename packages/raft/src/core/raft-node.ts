@@ -167,6 +167,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly replications = new Map<string, Promise<void>>();
   private stateMachineTask: Promise<void> = Promise.resolve();
   private changingMembership = false;
+  private readonly contacts = new Map<string, number>();
+  private leadershipStarted = 0;
   private leaderBarrier: number | undefined;
   private incomingSnapshot: { identity: string; offset: number } | undefined;
   private snapshotTask: Promise<void> | undefined;
@@ -1055,6 +1057,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     this.leaderBarrier = undefined;
     const electionTerm = this.currentTerm;
+    this.contacts.clear();
+    this.leadershipStarted = performance.now();
     this.state = RaftState.LEADER;
     this.clearElectionTimer();
     this.startHeartbeatTimer();
@@ -1161,6 +1165,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     });
   }
 
+  private hasRecentQuorum(): boolean {
+    const cutoff = performance.now() - this.config.electionTimeout[1];
+    if (this.leadershipStarted >= cutoff) return true;
+    const active = new Set([this.config.nodeId]);
+    for (const [id, when] of this.contacts) if (when >= cutoff) active.add(id);
+    return this.hasQuorum(active);
+  }
+
   private async sendHeartbeats(): Promise<void> {
     if (this.state !== RaftState.LEADER || !this.redisListenerActive) {
       return;
@@ -1169,6 +1181,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     // Per Raft spec, heartbeats are AppendEntries RPCs. When a follower is behind,
     // the heartbeat should include pending entries to replicate. Using replicateLogToPeer
     // handles both cases: empty entries (heartbeat) when up-to-date, or actual entries when behind.
+    if (this.config.checkQuorum && !this.hasRecentQuorum()) {
+      await this.becomeFollower();
+      return;
+    }
     const peers = this.getPeers().filter((peer) =>
       this.peerDiscovery.getPeerInfo(peer),
     );
@@ -1290,6 +1306,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
 
       if (this.state !== RaftState.LEADER || this.currentTerm !== term) return;
+      if (response.term !== term) return;
+      if (this.config.checkQuorum) this.contacts.set(peerId, started);
       if (response.success) {
         this.nextIndex.set(peerId, response.lastLogIndex + 1);
         this.matchIndex.set(peerId, response.lastLogIndex);
@@ -1576,6 +1594,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         lastIncludedTerm,
         dataSize: snapshotData.length,
       });
+      const started = performance.now();
       const response = await this.network.sendInstallSnapshot(peerId, request);
 
       if (response.term > this.currentTerm) {
@@ -1583,6 +1602,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         return;
       }
 
+      if (
+        this.state !== RaftState.LEADER ||
+        this.currentTerm !== request.term ||
+        response.term !== request.term
+      )
+        return;
+      if (this.config.checkQuorum) this.contacts.set(peerId, started);
       // If successful, update nextIndex and matchIndex for the follower
       this.nextIndex.set(peerId, lastIncludedIndex + 1);
       this.matchIndex.set(peerId, lastIncludedIndex);

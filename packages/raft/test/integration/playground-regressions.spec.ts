@@ -46,6 +46,7 @@ describe("playground regression paths", () => {
     size: number,
     snapshotThreshold = 10000,
     weights?: number[],
+    checkQuorum = false,
   ) {
     const dir = await mkdtemp(join(tmpdir(), "raft-regression-"));
     directories.push(dir);
@@ -57,6 +58,7 @@ describe("playground regression paths", () => {
         clusterId,
         peers,
         snapshotThreshold,
+        checkQuorum,
         voting: {
           enableWeighting: !!weights,
           defaultWeight: 1,
@@ -183,6 +185,20 @@ describe("playground regression paths", () => {
     expect(node.getLastApplied()).toBe(committed);
     expect(counters[0]!.value).toBe(3);
   });
+
+  it("steps down with checkQuorum when a majority stops responding", async () => {
+    const { members } = await cluster(3, 10000, undefined, true);
+    const leader = members.find((n) => n.getState() === RaftState.LEADER)!;
+    await leader.appendLog(1);
+    const [first, second] = members.filter((n) => n !== leader);
+    await first!.stop();
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    expect(leader.getState()).toBe(RaftState.LEADER);
+    await second!.stop();
+    await until(() => leader.getState() === RaftState.FOLLOWER);
+    expect(leader.getPeers()).toHaveLength(3);
+    await expect(leader.appendLog(2)).rejects.toThrow();
+  }, 20000);
 
   it("confirms a fresh ReadIndex quorum without appending and rejects a partitioned leader", async () => {
     const { members, counters } = await cluster(3);
