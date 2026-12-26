@@ -453,6 +453,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.leadershipTransferInProgress)
       throw new RaftValidationException("Leadership transfer is in progress");
 
+    this.stateMachine.validateCommand?.(applicationCommandPayload);
     const started = performance.now();
     try {
       // For regular app commands, commandType is APPLICATION

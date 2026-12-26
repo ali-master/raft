@@ -16,6 +16,10 @@ export {
   RaftState,
 } from "./constants";
 
+export {
+  type ClientRequest,
+  DeduplicatingStateMachine,
+} from "./core/deduplicating-state-machine";
 export { RaftNode } from "./core/raft-node";
 
 // Exceptions

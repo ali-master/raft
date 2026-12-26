@@ -33,3 +33,11 @@ Run `bun run --cwd packages/raft test run test/integration/playground-regression
 Wait for the leader to report zero replication lag for the learner. Call `await leader.promoteLearner(id)`. The leader confirms the current log tail with an empty AppendEntries. A missing response, changed term, changed configuration or concurrent write can require a retry. The registered learner then joins the new voter set via joint consensus. Other learners remain non-voting. The ordinary membership API rejects a direct attempt to bypass the catch-up check.
 
 Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t learner`. The promotion test rejects premature admission without appending, verifies the joint membership entry and confirms subsequent replication to the promoted node. A two-voter cluster needs both voters to commit.
+
+## Request deduplication
+
+Use `new DeduplicatingStateMachine(inner)` on every member of a new cluster. Append `{ clientId: "worker-7", sequence: 1, command: 3 }` through a `RaftNode<ClientRequest<number>>`. Each client must persist a unique ID and increasing positive safe integers, send one operation at a time and retry with exactly the same ID, number and payload. The leader runs optional synchronous state-machine validation before appending.
+
+A retry can occupy another log index. At application time each replica skips numbers less than or equal to that client's last successful number. The wrapper snapshots these numbers with the inner binary snapshot. It retains one number per client indefinitely. Limit client creation and authenticate IDs outside Raft. Reusing an ID or sending requests out of order can discard legitimate commands. Existing raw snapshots and command formats require migration before enabling the wrapper. External side effects still need idempotency.
+
+Run `bun run --cwd packages/raft test run test/integration/deduplication.spec.ts`. Tests exercise concurrent proposals, invalid input before proposal, distinct clients, old retries after restart, application failure and malformed snapshots.

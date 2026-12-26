@@ -206,7 +206,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 | `transferLeadership(targetPeerId)`      | `Promise<void>`    | Running leader catches up another voting member and waits for confirmed handover.                                            |
 | `createSnapshot()`                      | `Promise<void>`    | Requests snapshot/compaction; observe the snapshot limitation above.                                                         |
 
-`appendLog` is the write API; there is no `node.propose()`. A successful call does not mean every follower has already applied the entry. Wait for your state-machine result or applied positions when an operation needs that assurance. If a request times out, its outcome can be uncertain: it may still commit later. Do not blindly retry non-idempotent commands.
+`appendLog` is the write API; there is no `node.propose()`. A successful call does not mean every follower has already applied the entry. Wait for your state-machine result or applied positions when an operation needs that assurance. If a request times out, its outcome can be uncertain: it may still commit later. For retryable writes, see [deduplication with client sequence numbers](../../docs/phase-1.md#request-deduplication).
 
 To add a node, start that node with a compatible configuration, then call `leader.changeClusterConfiguration([...leader.getPeers(), "node-4"])`. To remove a member, pass the desired remaining member IDs. Transfer leadership first if you want to remove the current leader. A concurrent change is rejected. An elected leader resumes an unfinished joint transition after applying its current-term no-op.
 
