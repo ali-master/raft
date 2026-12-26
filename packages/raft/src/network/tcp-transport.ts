@@ -1,8 +1,13 @@
 import { createServer, createConnection } from "node:net";
 import type { Socket, Server } from "node:net";
-import { RaftCommandType } from "../types";
-import { calculateChecksum } from "../utils/checksum";
-import { MessageType } from "../constants";
+import {
+  
+  parseRequest,
+  parseReply,
+  jsonCodec,
+  encodeRpc
+} from "./wire";
+import type {WireCodec} from "./wire";
 import type {
   RaftTransport,
   RaftRequest,
@@ -15,27 +20,22 @@ export interface TcpEndpoint {
   port: number;
 }
 
-function encode(value: RaftRequest | RaftReply, limit: number) {
-  const body = Buffer.from(
-    JSON.stringify(
-      "type" in value && value.type === MessageType.INSTALL_SNAPSHOT
-        ? {
-            ...value,
-            payload: {
-              ...value.payload,
-              data: value.payload.data.toString("base64"),
-            },
-          }
-        : value,
-    ),
-  );
-  if (body.length > limit) throw new Error("Raft frame too large");
+function encode(
+  value: RaftRequest | RaftReply,
+  limit: number,
+  codec: WireCodec,
+) {
+  const body = encodeRpc(value, limit, codec);
   const size = Buffer.alloc(4);
   size.writeUInt32BE(body.length);
   return Buffer.concat([size, body]);
 }
 
-function receiveFrame(socket: Socket, limit: number): Promise<unknown> {
+function receiveFrame(
+  socket: Socket,
+  limit: number,
+  codec: WireCodec,
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const header = Buffer.alloc(4);
     let offset = 0;
@@ -64,82 +64,13 @@ function receiveFrame(socket: Socket, limit: number): Promise<unknown> {
       if (offset === body.length) {
         socket.off("data", read);
         try {
-          resolve(JSON.parse(body.toString("utf8")));
+          resolve(codec.decode(body, limit));
         } catch (error) {
           reject(error);
         }
       }
     });
   });
-}
-
-function parseRequest(raw: unknown): RaftRequest {
-  const request = raw as RaftRequest;
-  const payload = request?.payload;
-  const index = (n: number) => Number.isSafeInteger(n) && n >= 0;
-  if (
-    !payload ||
-    !index(payload.term) ||
-    typeof request.from !== "string" ||
-    !request.from ||
-    ("leaderId" in payload ? payload.leaderId : payload.candidateId) !==
-      request.from
-  )
-    throw new Error("Invalid RPC sender");
-  switch (request.type) {
-    case MessageType.VOTE_REQUEST:
-    case MessageType.PRE_VOTE_REQUEST:
-      if (
-        index(request.payload.lastLogTerm) &&
-        index(request.payload.lastLogIndex)
-      )
-        return request;
-      break;
-    case MessageType.APPEND_ENTRIES: {
-      const { entries, prevLogIndex, prevLogTerm, leaderCommit } =
-        request.payload;
-      if (
-        !index(prevLogIndex) ||
-        !index(prevLogTerm) ||
-        !index(leaderCommit) ||
-        !Array.isArray(entries)
-      )
-        break;
-      for (const [i, entry] of entries.entries()) {
-        if (
-          !entry ||
-          entry.index !== prevLogIndex + i + 1 ||
-          !index(entry.term) ||
-          entry.term > payload.term ||
-          !Object.values(RaftCommandType).includes(entry.commandType) ||
-          entry.commandPayload === undefined ||
-          entry.checksum !== calculateChecksum(entry.commandPayload)
-        )
-          throw new Error("Invalid log entry");
-        entry.timestamp = new Date(entry.timestamp);
-        if (!Number.isFinite(entry.timestamp.valueOf()))
-          throw new Error("Invalid log timestamp");
-      }
-      return request;
-    }
-    case MessageType.INSTALL_SNAPSHOT: {
-      const data: unknown = request.payload.data;
-      if (
-        typeof data !== "string" ||
-        !index(request.payload.offset) ||
-        !index(request.payload.lastIncludedTerm) ||
-        !index(request.payload.lastIncludedIndex) ||
-        typeof request.payload.done !== "boolean"
-      )
-        break;
-      request.payload.data = Buffer.from(data, "base64");
-      if (request.payload.data.toString("base64") !== data) break;
-      return request;
-    }
-    case MessageType.TIMEOUT_NOW_REQUEST:
-      return request;
-  }
-  throw new Error("Invalid Raft RPC");
 }
 
 export class TcpTransport implements RaftTransport {
@@ -149,6 +80,7 @@ export class TcpTransport implements RaftTransport {
     private readonly id: string,
     private readonly endpoints: Record<string, TcpEndpoint>,
     private readonly maxFrameBytes = 16 * 1024 * 1024,
+    private readonly codec: WireCodec = jsonCodec,
   ) {
     if (
       !Object.hasOwn(endpoints, id) ||
@@ -178,7 +110,7 @@ export class TcpTransport implements RaftTransport {
   async start(receive: RaftReceiver) {
     if (this.server) throw new Error("TCP listener already started");
     const server = createServer((socket) => {
-      void receiveFrame(this.track(socket), this.maxFrameBytes)
+      void receiveFrame(this.track(socket), this.maxFrameBytes, this.codec)
         .then((raw) => {
           const request = parseRequest(raw);
           if (
@@ -188,7 +120,9 @@ export class TcpTransport implements RaftTransport {
             throw new Error("Unknown TCP peer");
           return receive(request);
         })
-        .then((reply) => socket.end(encode(reply, this.maxFrameBytes)))
+        .then((reply) =>
+          socket.end(encode(reply, this.maxFrameBytes, this.codec)),
+        )
         .catch(() => socket.destroy());
     });
     this.server = server;
@@ -208,30 +142,15 @@ export class TcpTransport implements RaftTransport {
       !Object.hasOwn(this.endpoints, message.to)
     )
       throw new Error("Unknown or stopped TCP peer");
-    const bytes = encode(message, this.maxFrameBytes);
+    const bytes = encode(message, this.maxFrameBytes, this.codec);
     const socket = this.track(createConnection(this.endpoints[message.to]!));
     const abort = () => socket.destroy();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      const response = receiveFrame(socket, this.maxFrameBytes);
+      const response = receiveFrame(socket, this.maxFrameBytes, this.codec);
       socket.write(bytes);
-      const reply = (await response) as RaftReply;
-      if (
-        !Number.isSafeInteger(reply?.term) ||
-        reply.term < 0 ||
-        ([MessageType.VOTE_REQUEST, MessageType.PRE_VOTE_REQUEST].includes(
-          message.type,
-        ) &&
-          (!("voteGranted" in reply) ||
-            typeof reply.voteGranted !== "boolean")) ||
-        (message.type === MessageType.APPEND_ENTRIES &&
-          (!("success" in reply) ||
-            typeof reply.success !== "boolean" ||
-            !Number.isSafeInteger(reply.lastLogIndex) ||
-            reply.lastLogIndex < 0))
-      )
-        throw new Error("Invalid TCP reply");
-      return reply;
+
+      return parseReply(await response, message);
     } finally {
       signal.removeEventListener("abort", abort);
       socket.destroy();

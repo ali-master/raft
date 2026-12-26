@@ -37,8 +37,9 @@ export {
 } from "./exceptions";
 export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 
-// Core exports
 export { type TcpEndpoint, TcpTransport } from "./network/tcp-transport";
+// Core exports
+export { jsonCodec, messagePack, type WireCodec } from "./network/wire";
 export { LevelStorage } from "./persistence/level-storage";
 export { MemoryStorage } from "./persistence/memory-storage";
 export { inspectArchive, recoverAt } from "./persistence/recovery-archive";

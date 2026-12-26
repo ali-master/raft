@@ -121,3 +121,9 @@ Call `const bytes = await node.exportArchive()` on a running node. The archive c
 Earlier history requires an older archive. The index is local to this cluster history and independent of wall clocks. Restore replays only application commands. It does not import membership, votes or terms into a live group. Dispose of the target on application error. Keep replay deterministic and disable external side effects. Budget RAM for the entire archive and base64 snapshot. Checksums detect corruption. Only load trusted archives.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "recovery archive"`.
+
+## Binary messages
+
+Import `messagePack` from `@usex/raft` and set `new TcpTransport(id, endpoints, 16 * 1024 * 1024, messagePack)` on all peers. The fourth argument defaults to `jsonCodec`. Both codecs use the existing length prefix, RPC checks and base64 snapshot representation. Keep application payloads JSON-compatible for persistence. The wire format is fixed per listener. Coordinate a stopped-cluster cutover because peers do not negotiate codecs.
+
+Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts test/integration/tcp.spec.ts` to exercise both formats on loopback.

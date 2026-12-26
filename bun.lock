@@ -184,6 +184,7 @@
       "dependencies": {
         "chalk": "^6.0.1",
         "ioredis": "^6.0.0",
+        "msgpackr": "^1.12.1",
         "opossum": "^10.0.0",
         "prom-client": "^15.1.3",
       },
