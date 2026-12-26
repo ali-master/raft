@@ -33,3 +33,9 @@ Create an isolated fixture with `const group = await createRaftTestCluster(id =>
 Exercise partitions with `group.isolate(0)`, restore the network with `group.heal()` and inspect `group.nodes`. Close the testing module and `await group.close()` in a finally block. The test transport passes JS objects in process, storage is volatile and the fixture removes its temporary directory. Election timers still use real time. Use integration tests for serialization, disk failures and multi-process behavior.
 
 Run `bun run --cwd packages/nest test run test/test-cluster.spec.ts` to check injection, quorum failure, healing, replication and cleanup.
+
+## Replicated command builders
+
+Use `@Replicated() async increment(by: number) { return { op: "increment", by }; }` on a pure async method. The wrapper requires a running local leader before calling the builder, rejects a missing command or term change and returns the command after `appendLog` succeeds. The configured state machine validates and applies that JSON-compatible command on each replica. Keep mutation and I/O out of the builder. A timeout can leave the outcome unknown. Include an application request ID and deduplicate retries.
+
+Run `bun run --cwd packages/nest test run test/execution.spec.ts` for follower rejection and one application on each of three nodes.

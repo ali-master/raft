@@ -60,3 +60,17 @@ export function RequireQuorum(): MethodDecorator {
     return invoke();
   });
 }
+export function Replicated(): MethodDecorator {
+  return intercept(async (node, invoke) => {
+    if (!node.isRunning() || node.getState() !== RaftState.LEADER)
+      throw new ServiceUnavailableException("Running Raft leader required");
+    const term = node.getCurrentTerm();
+    const command = await invoke();
+    if (command === undefined)
+      throw new TypeError("Missing replicated command");
+    if (node.getCurrentTerm() !== term)
+      throw new ServiceUnavailableException("Leadership changed");
+    await node.appendLog(command);
+    return command;
+  });
+}

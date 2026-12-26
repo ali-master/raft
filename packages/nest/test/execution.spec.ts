@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { RequireQuorum, Replicated, RaftState, RAFT_NODE, LeaderOnly, createRaftTestCluster  } from "../src";
 import { Test } from "@nestjs/testing";
 import {
   SetMetadata,
@@ -6,7 +7,6 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { vi, it, expect } from "vitest";
-import { RequireQuorum, RaftState, RAFT_NODE, LeaderOnly } from "../src";
 
 @Injectable()
 class Work {
@@ -71,5 +71,49 @@ it("performs a fresh quorum check and rejects a term change before invocation", 
     expect(node.readIndex).toHaveBeenCalledTimes(3);
   } finally {
     await app.close();
+  }
+});
+it("commits the returned command once per machine and skips follower builders", async () => {
+  const applied = new Map<string, number>();
+  const cluster = await createRaftTestCluster<number>((id) => ({
+    async apply(n) {
+      applied.set(id, (applied.get(id) ?? 0) + n);
+    },
+    async getSnapshotData() {
+      return Buffer.from("0");
+    },
+    async applySnapshot() {},
+  }));
+  const builder = vi.fn();
+  @Injectable()
+  class Writer {
+    @Replicated()
+    async add(n: number) {
+      builder();
+      return n;
+    }
+    @Replicated()
+    async empty() {}
+  }
+  try {
+    for (const i of [1, 0]) {
+      const app = await Test.createTestingModule({
+        providers: [Writer, cluster.provider(i)],
+      }).compile();
+      try {
+        const writer = app.get(Writer);
+        if (i === 1) await expect(writer.add(2)).rejects.toThrow("leader");
+        else {
+          await expect(writer.empty()).rejects.toThrow("Missing replicated");
+          await expect(writer.add(3)).resolves.toBe(3);
+        }
+      } finally {
+        await app.close();
+      }
+    }
+    expect(builder).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect([...applied.values()]).toEqual([3, 3, 3]));
+  } finally {
+    await cluster.close();
   }
 });
