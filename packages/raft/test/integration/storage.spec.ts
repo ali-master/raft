@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { SQLiteStorage, RaftNode  } from "../../src";
+import { SQLiteStorage, RaftNode, LevelStorage } from "../../src";
 import { rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,4 +99,31 @@ it("persists the SQLite adapter after closing and reopening a real file", async 
     db.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+it("uses ordered Level keys and synchronous batches for node recovery", async () => {
+  const data = new Map<string, string>();
+  const db = {
+    get: async (key: string) => data.get(key),
+    put: async (key: string, value: string, options: { sync: true }) => {
+      expect(options.sync).toBe(true);
+      data.set(key, value);
+    },
+    batch: async (
+      ops: Array<{ type: "del"; key: string }>,
+      options: { sync: true },
+    ) => {
+      expect(options.sync).toBe(true);
+      for (const op of ops) data.delete(op.key);
+    },
+    async *keys({ gte }: { gte: string }) {
+      for (const key of [...data.keys()].sort()) if (key >= gte) yield key;
+    },
+  };
+  const storage = new LevelStorage(db);
+  await storage.set("z:other", "untouched");
+  await exerciseStorage(storage);
+  expect(await storage.get("z:other")).toBe("untouched");
+  expect(await storage.get("missing")).toBeNull();
+  await expect(storage.keys("invalid")).rejects.toThrow("wildcard");
 });

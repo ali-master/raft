@@ -23,3 +23,18 @@ config.storage = new SQLiteStorage(db)
 The adapter creates one table named raft_storage, binds all key/value parameters, and deletes multiple keys in one statement. Use an independent database per node and a writable persistence directory. The caller owns the database and must call `db.close()` after shutdown. The adapter does synchronous database I/O and expects SQLite JSON functions. SQLite replaces Redis persistence. A Redis transport still requires Redis.
 
 Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t SQLite`. This opens a real database, verifies consensus restart, closes and reopens the file, checks prefix matching with literal wildcard characters, and deletes multiple keys. Node.js consumers can import the core without loading bun:sqlite.
+
+## LevelDB
+
+Install `level` in the consuming app and use string keys and values. The caller owns the database. The adapter starts ordered iteration at the literal prefix, stops on the first nonmatch, requests synchronous writes and uses a single batch for deletes.
+
+```ts
+import { Level } from "level"
+import { LevelStorage } from "@usex/raft"
+
+const db = new Level<string, string>("node-a.level")
+config.storage = new LevelStorage(db)
+// After stopping the node, call await db.close().
+```
+
+Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t Level`. The workspace fixture checks the driver contract and node recovery. A separate local smoke test built and type-checked the example against level 10, closed and reopened a real LevelDB database and verified Unicode values, enumeration and deletion. A RocksDB driver must provide the same string, missing-value, iteration and sync semantics before use. Native RocksDB has not been tested.

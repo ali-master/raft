@@ -38,6 +38,7 @@ export {
 export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 
 // Core exports
+export { LevelStorage } from "./persistence/level-storage";
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";
 
