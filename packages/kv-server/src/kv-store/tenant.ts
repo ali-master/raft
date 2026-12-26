@@ -60,6 +60,7 @@ export class TenantGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string };
       params: { namespace: string };
+      principal?: Pick<Grant, "role" | "subject">;
       method: string;
     }>();
     const token = /^Bearer (\S{32,512})$/i.exec(
@@ -71,6 +72,7 @@ export class TenantGuard implements CanActivate {
       timingSafeEqual(hash, entry.digest),
     );
     if (!identity) throw new UnauthorizedException();
+    request.principal = { subject: identity.subject, role: identity.role };
     if (
       identity.tenant !== request.params.namespace ||
       (!["GET", "HEAD"].includes(request.method) && identity.role !== "writer")

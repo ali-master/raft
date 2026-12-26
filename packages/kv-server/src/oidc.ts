@@ -47,7 +47,7 @@ export function oidcVerifier(raw: string) {
         return;
       return { subject: payload.sub, role };
     } catch {
-      
+      // Reject unreadable or unverifiable credentials.
     }
   };
 }

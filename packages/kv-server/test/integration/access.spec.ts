@@ -158,7 +158,7 @@ it("checks signed access tokens, issuer, audience, role, expiry and subject", as
         await app.inject({
           method: "GET",
           url: "/kv/x",
-          headers: { authorization: `Bearer ${  jwt}` },
+          headers: { authorization: `Bearer ${jwt}` },
         })
       ).statusCode;
     };
@@ -189,5 +189,47 @@ it("checks signed access tokens, issuer, audience, role, expiry and subject", as
     ).toThrow();
   } finally {
     await app.close();
+  }
+});
+
+it("audits decisions and results without credential, URL or value leakage", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "audit-log-"));
+  const file = join(dir, "audit.jsonl");
+  const app = await start({
+    KV_HTTP_GRANTS: JSON.stringify([grant(reader, "reader")]),
+    KV_AUDIT_FILE: file,
+  });
+  try {
+    for (const method of ["GET", "DELETE"] as const)
+      await app.inject({
+        method,
+        url: "/kv/hidden",
+        headers: { authorization: `Bearer ${  reader}` },
+      });
+    await vi.waitFor(async () => {
+      const contents = await readFile(file, "utf8");
+      expect(contents).not.toContain("hidden");
+      expect(contents).not.toContain(reader);
+      expect(contents).not.toContain("data");
+      const rows = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows.map((r) => r.event)).toContain("denied");
+      expect(
+        rows.filter((r) => r.event === "finished").map((r) => r.status),
+      ).toEqual([200, 403]);
+      expect(rows.every((r) => r.subject === "client")).toBe(true);
+    });
+    await rm(dir, { recursive: true });
+    const response = await app.inject({
+      method: "GET",
+      url: "/kv/x",
+      headers: { authorization: `Bearer ${  reader}` },
+    });
+    expect(response.statusCode).toBe(503);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });

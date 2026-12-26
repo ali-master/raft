@@ -75,7 +75,7 @@ export class ApiKeys {
       )
         return { subject, role };
     } catch {
-      
+      // Reject unreadable or unverifiable credentials.
     }
   }
   async list() {
