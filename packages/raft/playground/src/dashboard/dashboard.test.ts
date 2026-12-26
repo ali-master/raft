@@ -397,3 +397,15 @@ test("jitter is bounded and expires or clears early",()=>{
   faults.clear();
   expect(faults.delay()).toBe(0);
 });
+
+test("packet loss drops only sampled requests while active",()=>{
+  let random=0.29;
+  const faults=new PlaygroundFaults(()=>1,()=>random);
+  expect(faults.drop()).toBe(false);
+  faults.inject("loss");
+  expect(faults.drop()).toBe(true);
+  random=0.3;
+  expect(faults.drop()).toBe(false);
+  faults.inject("jitter");
+  expect(faults.drop()).toBe(false);
+});

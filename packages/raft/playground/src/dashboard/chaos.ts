@@ -1,4 +1,5 @@
 export const scenarios = {
+  loss: ["Drop RPCs", "Drop about 30% of outgoing RPCs for 10 seconds."],
   jitter: [
     "Delay RPCs",
     "Add 50–250 ms of random latency to each outbound RPC for 10 seconds.",
@@ -32,14 +33,16 @@ export async function stopPair(
     if (result.status === "rejected") throw result.reason;
 }
 
+type Fault = "loss" | "jitter";
+
 export class PlaygroundFaults {
   private until = 0;
-  private mode?: "jitter";
+  private mode?: Fault;
   constructor(
     private now = Date.now,
     private random = Math.random,
   ) {}
-  inject(mode: "jitter") {
+  inject(mode: Fault) {
     this.mode = mode;
     this.until = this.now() + 10_000;
   }
@@ -48,6 +51,9 @@ export class PlaygroundFaults {
   }
   get active() {
     return this.now() < this.until ? this.mode : undefined;
+  }
+  drop() {
+    return this.active === "loss" && this.random() < 0.3;
   }
   delay() {
     return this.active === "jitter" ? 50 + Math.floor(this.random() * 201) : 0;

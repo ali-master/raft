@@ -30,3 +30,7 @@ Choose **Stop two nodes** to stop the first two running followers together. This
 ### Delay RPCs
 
 Choose **Delay RPCs** to add a random 50–250 ms before each send for ten seconds. Received RPC duration includes the delay. The active timed fault appears in the studio heading. Another timed fault replaces it. Restore clears it early, while already delayed sends finish normally. The deterministic jitter test injects a clock and random source to verify bounds and expiry.
+
+### Drop RPCs
+
+For ten seconds, each unblocked outbound request has an independent 30% chance of immediate failure before transport. Inspect failed requests in Activity. The fault operates on whole requests and does not model TCP retransmission timing. The packet loss test checks the probability boundary and replacement by another fault.

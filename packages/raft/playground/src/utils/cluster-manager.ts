@@ -209,6 +209,7 @@ export class ClusterManager {
       const start = performance.now();
       this.dashboard?.rpc(nodeId, target, type, payload, "sent");
       try {
+        if (this.faults.drop()) throw new Error("Simulated packet loss");
         const delay = this.faults.delay();
         if (delay) await Bun.sleep(delay);
         const result = await send(target, type, payload);

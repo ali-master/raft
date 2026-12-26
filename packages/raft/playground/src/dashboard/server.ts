@@ -478,6 +478,10 @@ export class PlaygroundDashboard {
         this.manager.faults.inject("jitter");
         break;
       }
+      case "loss": {
+        this.manager.faults.inject("loss");
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;
