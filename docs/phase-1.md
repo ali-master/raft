@@ -1,5 +1,11 @@
 # Phase 1 — Core consensus
 
+## Verification
+
+Run the [workspace checks](phase-0.md#verification-and-limits) with a fresh build before testing the consuming packages. The Phase 1 run passed build, type checks, lint and 413 tests. Core covered 258 tests across 35 files. Nest passed 64, its playground 31, KV 38 and the dashboard 22. These include real local Redis clusters, controlled reordering of RPC results, and isolated recovery fixtures. Multi-host timing, sustained load, arbitrary partitions and physical power loss remain unverified.
+
+New configuration fields are opt-in. Upgrade all members before using learner membership or lease reads. The existing `appendLog` API and direct application reads keep their behavior.
+
 ## ReadIndex
 
 Call `await leader.readIndex()` before taking a consistent view of that node's state machine. The returned number is a lower bound for the applied position. Obtain the data after the barrier and use the application's own atomic read or snapshot for multiple fields.

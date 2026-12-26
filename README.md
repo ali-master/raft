@@ -66,6 +66,11 @@ bun add @usex/raft
 
 Follow the [core package guide](./packages/raft/README.md) to configure a node and implement a state machine.
 
+## Phase guides
+
+- [Phase 0 — Recovery, application correctness and upgrades](./docs/phase-0.md)
+- [Phase 1 — Reads, quorum, learners, replication, retries and Multi-Raft](./docs/phase-1.md)
+
 ## What is implemented
 
 The core contains leader election and pre-vote, log replication, membership changes, leadership transfer, snapshots, Redis-backed state, a write-ahead log, circuit breakers, structured events, and metrics. Weighted voting and adaptive timing extend the implementation and have separate constraints; they are not features of the base Raft protocol.
