@@ -2,6 +2,13 @@ import { Post, Param, Get, Delete, Controller, Body } from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiOperation } from "@nestjs/swagger";
 import { KVStoreService } from "./kv-store.service";
 
+import { IsString } from "class-validator";
+
+class SetValueBody {
+  @IsString()
+  value!: string;
+}
+
 @ApiTags("KV Store")
 @Controller("kv")
 export class KVStoreController {
@@ -12,9 +19,9 @@ export class KVStoreController {
   @ApiResponse({ status: 201, description: "Value set successfully" })
   async setValue(
     @Param("key") key: string,
-    @Body("value") value: string,
+    @Body() body: SetValueBody,
   ): Promise<void> {
-    await this.kvStoreService.setValue(key, value);
+    await this.kvStoreService.setValue(key, body.value);
   }
 
   @Get(":key")

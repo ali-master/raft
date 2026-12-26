@@ -94,7 +94,7 @@ curl -i http://127.0.0.1:3000/kv/greeting
 # null
 ```
 
-The value is a **string**. Store structured data by serializing it first, for example `{ "value": "{\"theme\":\"dark\"}" }`, and parse it after reading. URL-encode key path segments.
+The value is a **string**. POST accepts exactly one field named `value`. Missing values, non-string values and extra fields return HTTP 400 before proposal. Store structured data by serializing it first, for example `{ "value": "{\"theme\":\"dark\"}" }`, and parse it after reading. URL-encode key path segments.
 
 ## HTTP API
 
@@ -273,7 +273,7 @@ The application KV store does **not** gain namespace isolation from this Raft pr
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Startup says `ENCRYPTION_KEY environment variable is required` | Supply a nonempty key; preserve the original key for existing data.                                                                                                                       |
 | `/raft/leader` returns false                                   | Wait for election or select the actual leader before writing.                                                                                                                             |
-| HTTP `500` on a write                                          | Can be non-leader, invalid value shape, replication or storage failure. The current controller does not consistently map these to `400`/`409`; inspect logs and check the resulting data. |
+| HTTP `500` on a write | Check leadership, storage and replication. Read back the result before retrying a write with an unknown outcome. |
 | HTTP `429`                                                     | Default rate limit is 600 requests per minute per rate-limit client identity. Back off.                                                                                                   |
 | GET returns JSON `null`                                        | Key absent; this is `200`, not `404`.                                                                                                                                                     |
 | SDK says `expected never, received object`                     | Incomplete OpenAPI POST body schema; use the checked Fetch example.                                                                                                                       |

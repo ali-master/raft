@@ -147,3 +147,9 @@ Rebuild both packages and run `bun run --cwd packages/nest/playground test`. The
 The KV indicator sends PING over the state machine's existing Redis connection. It performs no application write or deletion. A successful response confirms connectivity only.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "health check"`. A user value under the former probe key survives and the commit index remains unchanged.
+
+## KV HTTP validation
+
+The POST body uses class-validator and the existing global Nest whitelist. Values must be strings. Missing fields, numeric values, nulls, objects and extra properties fail with 400 before encryption and consensus.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "invalid HTTP|Unicode values"`. The checks cover Unicode, no invalid key creation and no advance of the commit index on validation errors.

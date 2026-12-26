@@ -191,13 +191,21 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(await kv.getValue("sdk-write")).toBe("SDK write");
   });
 
-  it("rejects invalid HTTP bodies with a client error", async () => {
+  it.each([
+    {},
+    { value: 42 },
+    { value: null },
+    { value: { invalid: true } },
+    { value: "ok", other: true },
+  ])("rejects invalid HTTP bodies %j with a client error", async (body) => {
+    const index = app.get(RaftNode).getCommitIndex();
     const response = await fetch(`${baseUrl}/kv/bad-body`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value: { invalid: true } }),
+      body: JSON.stringify(body),
     });
     expect(response.status).toBe(400);
+    expect(app.get(RaftNode).getCommitIndex()).toBe(index);
     expect(await kv.getValue("bad-body")).toBeNull();
   });
 
