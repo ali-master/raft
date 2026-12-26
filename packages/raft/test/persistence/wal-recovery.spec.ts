@@ -235,7 +235,7 @@ describe("walRecovery", () => {
       );
     });
 
-    it("should adjust invalid commitIndex", async () => {
+    it("preserves the commit watermark until all storage sources are reconciled", async () => {
       // Write metadata with commitIndex higher than last log
       await walEngine.appendMetadata({
         term: 1,
@@ -245,7 +245,7 @@ describe("walRecovery", () => {
 
       const state = await walRecovery.recover();
 
-      expect(state.commitIndex).toBe(0); // Adjusted to last log index
+      expect(state.commitIndex).toBe(100);
     });
   });
 

@@ -181,3 +181,9 @@ Run `bun run --cwd packages/raft test run test/snapshot.spec.ts test/integration
 Offset zero starts or replaces a transfer. Each next chunk must match leader, term, snapshot boundary, voter configuration and next byte offset. The follower writes partial data to install.part and installs a complete buffer only on done. A process restart requires restarting at byte zero. A partial file may remain until the next transfer. The built-in sender still sends one complete buffer. Application restore requires memory for the whole snapshot.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t chunks`. The test rejects gaps, overlaps, a changed boundary and a changed sender, then verifies installation and restart.
+
+## Missing snapshots and committed entries
+
+WAL recovery preserves the commit index even when its local entries are missing. Startup checks the combined Redis, WAL and snapshot recovery result before campaigning. A missing compacted prefix, an older snapshot, or a commit index beyond the available tail stops startup. Restore a matching node backup before restarting. Never edit the watermark to hide a gap.
+
+Run `bun run --cwd packages/raft test run test/persistence/wal-recovery.spec.ts test/integration/spec-compliance.spec.ts`. The tests remove a snapshot after compaction and exercise both low and high commit indices beyond a recovered tail.

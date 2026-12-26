@@ -282,7 +282,16 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           this.commitIndex = Math.max(this.commitIndex, recovered.commitIndex);
         }
         this.lastApplied = 0;
+        const neededSnapshot = this.log.getFirstIndex() - 1;
         await this.loadLatestSnapshotFromDisk();
+        if (
+          this.lastApplied < neededSnapshot ||
+          this.commitIndex > this.log.getLastIndex()
+        ) {
+          throw new RaftStorageException(
+            "Incomplete committed history: restore the missing snapshot or log",
+          );
+        }
         this.refreshPendingConfiguration();
         await this.applyCommittedEntries();
       }
@@ -1752,6 +1761,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
 
       if (latestSnapshotFile) {
+        if (maxLastIncludedIndex < this.log.getFirstIndex() - 1)
+          throw new RaftStorageException("Snapshot predates compacted history");
         const filePath = path.join(snapshotDir, latestSnapshotFile);
         this.logger.info("Found latest snapshot file", { filePath });
         const { data: snapshotData, configuration } = decodeSnapshot(

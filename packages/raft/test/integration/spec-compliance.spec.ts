@@ -130,6 +130,39 @@ describe("Raft specification and durable state", () => {
     },
   );
 
+  it("refuses to start without the snapshot covering a compacted prefix", async () => {
+    const { node, config } = await createNode();
+    await node.forceElection();
+    await node.appendLog(1);
+    await node.createSnapshot();
+    await node.stop();
+    await rm(
+      join(
+        config.persistence.dataDir,
+        `snapshot-${node.getCurrentTerm()}-${node.getLastApplied()}.snap`,
+      ),
+    );
+    await expect(createNode(config)).rejects.toThrow(
+      "Incomplete committed history",
+    );
+  });
+
+  it.each([2, 100])(
+    "refuses to rewind a commit watermark of %i beyond the log",
+    async (commitIndex) => {
+      const { node, config } = await createNode();
+      await node.forceElection();
+      await node.stop();
+      const { redis } = getGlobalRedisContext();
+      const key = `${config.redis.keyPrefix}${config.nodeId}:state`;
+      const state = JSON.parse((await redis.get(key))!);
+      await redis.set(key, JSON.stringify({ ...state, commitIndex }));
+      await expect(createNode(config)).rejects.toThrow(
+        "Incomplete committed history",
+      );
+    },
+  );
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();

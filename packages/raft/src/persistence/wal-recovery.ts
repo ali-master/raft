@@ -169,35 +169,10 @@ export class WALRecovery<TCommand = unknown> {
       }
     }
 
-    // Ensure commitIndex is valid
-    const lastLogIndex = this.getLastLogIndex(state);
-    // Adjust commitIndex if it's clearly invalid (much higher than logs with no snapshot)
-    if (
-      state.commitIndex > 50 &&
-      state.logs.length === 0 &&
-      !state.lastSnapshot
-    ) {
-      this.logger.warn("Adjusting commitIndex to last log index", {
-        commitIndex: state.commitIndex,
-        lastLogIndex,
-      });
-      state.commitIndex = lastLogIndex;
-    }
-
-    // Ensure lastApplied doesn't exceed commitIndex
+    // RaftNode verifies coverage after combining Redis, the WAL and disk snapshots.
     if (state.lastApplied > state.commitIndex) {
-      state.lastApplied = state.commitIndex;
+      throw new Error("Applied index exceeds recovered commit index");
     }
-  }
-
-  private getLastLogIndex(state: RecoveryState<TCommand>): number {
-    if (state.logs.length > 0) {
-      return state.logs[state.logs.length - 1]?.index || 0;
-    }
-    if (state.lastSnapshot) {
-      return state.lastSnapshot.lastIncludedIndex;
-    }
-    return 0;
   }
 
   public async replayFromSequence(
