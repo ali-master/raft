@@ -129,3 +129,9 @@ Rebuild the core and Nest packages. Run `bun run --cwd packages/nest/playground 
 Each node records completed AppendEntries round trips, transport failures, successful local proposals and leader elections. A sampling window reports mean latency, population standard deviation, successful proposals per second and mean proposal time through local application. The legacy packetLoss field uses the RPC failure fraction. It cannot measure individual network packets. An idle window without a successful RPC is skipped. Nest publishes a cycle only when a sample exists and uses recorded scores in trends.
 
 Run `bun run --cwd packages/nest/playground test -t "measures latency|configured bounds"` after rebuilding both libraries. Controlled measurements verify mean latency, jitter, failure ratio and window reset.
+
+## Adaptive runtime settings
+
+Enabled Nest algorithms update the corresponding node before notifying observers. The node validates positive integer intervals and batch sizes, then resets the timer for its current role. AppendEntries respects the batch limit and uses the configured replication timeout in milliseconds. The last settings persist in memory when adaptation stops. Restarting uses the supplied bootstrap configuration.
+
+Run `bun run --cwd packages/nest/playground test -t "applies adaptive"` after rebuilding both libraries. Verify the four runtime fields and rejection of an invalid batch without mutating the node.

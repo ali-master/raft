@@ -322,8 +322,20 @@ describe("Nest playground: committed application data", () => {
   it("applies adaptive parameters to the actual Raft node", async () => {
     const { algorithm } = await adaptToSlowNetwork();
     const parameters = algorithm.getCurrentParameters();
-    expect(raft.getNode()!.getConfiguration().electionTimeout).toEqual(
-      parameters.electionTimeout,
+    const node = raft.getNode()!;
+    expect(node.getConfiguration()).toMatchObject({
+      electionTimeout: parameters.electionTimeout,
+      heartbeatInterval: parameters.heartbeatInterval,
+      network: {
+        batchSize: parameters.batchSize,
+        replicationTimeout: parameters.replicationTimeout,
+      },
+    });
+    expect(() =>
+      node.applyAdaptiveParameters({ ...parameters, batchSize: 0 }),
+    ).toThrow();
+    expect(node.getConfiguration().network.batchSize).toBe(
+      parameters.batchSize,
     );
   });
 

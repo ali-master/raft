@@ -105,6 +105,7 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
         algorithm.stop();
 
         algorithm.onCycle = undefined;
+        algorithm.onParameters = undefined;
         this.logger.debug(`Stopped adaptive algorithm for node: ${nodeId}`);
       } catch (error) {
         this.logger.error(
@@ -636,6 +637,8 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
       nodeConfig.heartbeatInterval,
     );
 
+    algorithm.onParameters = (parameters) =>
+      node.applyAdaptiveParameters(parameters);
     // Set up event handlers for this algorithm
     this.setupAlgorithmEventHandlers(nodeId, algorithm);
 

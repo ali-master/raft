@@ -103,7 +103,7 @@ export class AdaptiveConsensusAlgorithm {
    * Get current adaptive parameters
    */
   public getCurrentParameters(): AdaptiveParameters {
-    return { ...this.currentParameters };
+    return structuredClone(this.currentParameters);
   }
 
   /**
@@ -375,17 +375,23 @@ export class AdaptiveConsensusAlgorithm {
       ),
     );
 
+    newParameters.replicationTimeout = Math.ceil(
+      newParameters.replicationTimeout,
+    );
     return newParameters;
   }
 
   /**
    * Apply new parameters to the system
    */
+  public onParameters?: (parameters: AdaptiveParameters) => void;
+
   private async applyParameters(
     newParameters: AdaptiveParameters,
   ): Promise<void> {
     const oldParameters = { ...this.currentParameters };
-    this.currentParameters = { ...newParameters };
+    this.onParameters?.(newParameters);
+    this.currentParameters = structuredClone(newParameters);
 
     this.logger.info("Adaptive parameters updated", {
       oldParameters,

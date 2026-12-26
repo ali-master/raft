@@ -378,7 +378,7 @@ const voting = {
 
 Quorum requires more than half of the total voting weight. Use positive weights and a consistent membership/map. This does not establish Byzantine fault tolerance. Runtime changes to weights are not a supported membership procedure.
 
-Adaptive consensus is an experimental suggestion/measurement component. It does not automatically apply returned timing parameters to `RaftNode`. Each cycle consumes the node's latest replication and commit samples. A cycle with no successful AppendEntries responses leaves the parameters unchanged.
+Standalone adaptive algorithms calculate timing suggestions. To apply changes, assign `algorithm.onParameters = (parameters) => node.applyAdaptiveParameters(parameters)`. The Nest service does this for enabled algorithms. The optional network.batchSize limits entries per AppendEntries request. The optional network.replicationTimeout controls its Redis response timeout and the leader's proposal wait in milliseconds. Each cycle consumes the node's latest replication and commit samples. A cycle with no successful AppendEntries responses leaves the parameters unchanged.
 
 ```typescript
 import {

@@ -32,6 +32,8 @@ export interface RedisConfig {
 }
 
 export interface NetworkConfig {
+  replicationTimeout?: number;
+  batchSize?: number;
   requestTimeout: number;
   maxRetries: number;
   retryDelay: number;

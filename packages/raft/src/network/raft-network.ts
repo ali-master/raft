@@ -192,8 +192,12 @@ export class RaftNetwork {
 
       // Blocking reads must never hold up storage writes or other RPCs.
       responseConnection = this.idleResponses.pop() ?? this.redis.duplicate();
+      const timeout =
+        messageType === MessageType.APPEND_ENTRIES
+          ? (this.config.network.replicationTimeout ?? 2000)
+          : 2000;
       const result = await Promise.race([
-        responseConnection.brpop(responseKey, 2),
+        responseConnection.brpop(responseKey, timeout / 1000),
         shutdownPromise,
       ]);
       responseReadComplete = true;
@@ -209,10 +213,10 @@ export class RaftNetwork {
           to: targetNodeId,
           type: messageType,
           requestId,
-          timeout: 2000,
+          timeout,
         });
         throw new Error(
-          `Request timeout - no response from ${targetNodeId} after 2s`,
+          `Request timeout - no response from ${targetNodeId} after ${timeout}ms`,
         );
       }
 

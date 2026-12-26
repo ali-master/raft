@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
+import type { AdaptiveParameters } from "../adaptive/adaptive-consensus";
 import { RaftEvent, RaftCommandType } from "../types";
 import type {
   VoteResponse,
@@ -128,6 +129,16 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   constructor(config: RaftConfiguration, stateMachine: StateMachine<TCommand>) {
     super();
+    for (const value of [
+      config.network.batchSize,
+      config.network.replicationTimeout,
+    ]) {
+      if (
+        value !== undefined &&
+        (!Number.isSafeInteger(value) || value <= 0 || value > 2147483647)
+      )
+        throw new RaftValidationException("Invalid replication limit");
+    }
     this.config = config;
     if (
       Object.values(config.voting.weights ?? {}).some(
@@ -395,7 +406,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       await this.replicateLogToFollowers();
       await this.waitForLogEntryCommitment(
         index,
-        this.config.network.requestTimeout,
+        this.config.network.replicationTimeout ??
+          this.config.network.requestTimeout,
       );
 
       this.metrics.recordCommit(performance.now() - started);
@@ -508,6 +520,42 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
     // Simple configuration: C_old or C_new.
     return [...this.activeConfiguration.newPeers];
+  }
+
+  public applyAdaptiveParameters(parameters: AdaptiveParameters): void {
+    const {
+      electionTimeout,
+      heartbeatInterval,
+      batchSize,
+      replicationTimeout,
+    } = parameters;
+    if (
+      !Array.isArray(electionTimeout) ||
+      electionTimeout.length !== 2 ||
+      ![
+        ...electionTimeout,
+        heartbeatInterval,
+        batchSize,
+        replicationTimeout,
+      ].every(
+        (value) =>
+          Number.isSafeInteger(value) && value > 0 && value <= 2147483647,
+      ) ||
+      heartbeatInterval >= electionTimeout[0] ||
+      electionTimeout[0] >= electionTimeout[1]
+    ) {
+      throw new RaftValidationException("Invalid adaptive parameters");
+    }
+    this.config.electionTimeout = [...electionTimeout];
+    this.config.heartbeatInterval = heartbeatInterval;
+    this.config.network = {
+      ...this.config.network,
+      batchSize,
+      replicationTimeout,
+    };
+    if (!this.isRunning()) return;
+    if (this.state === RaftState.LEADER) this.startHeartbeatTimer();
+    else if (!this.electionInProgress) this.startElectionTimer();
   }
 
   public getConfiguration(): RaftConfiguration {
@@ -1088,7 +1136,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           0)
         : 0;
 
-    const entries = this.log.getEntries(nextIndex);
+    const batchSize = this.config.network.batchSize;
+    const entries = this.log.getEntries(
+      nextIndex,
+      batchSize ? nextIndex + batchSize : undefined,
+    );
 
     const request: AppendEntriesRequest = {
       term: this.currentTerm,
