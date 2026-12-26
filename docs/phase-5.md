@@ -40,3 +40,7 @@ For ten seconds, each unblocked outbound request has an independent 30% chance o
 A failing storage adapter used to expose pending entries to replication before persistence. Local and follower appends now share one queue per log. Entries become visible when the authoritative store succeeds. With WAL enabled a subsequent mirror failure still leaves the index reserved because recovery reads the WAL. A failed request can therefore have an uncertain outcome. Use request deduplication for retries.
 
 Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts`. The delayed write test reproduced two visible entries before the first write finished. After the fix the visible count stays zero. Additional cases exercise follower retries and a failed WAL versus a failed mirror.
+
+### Fill disk
+
+Select **Fill disk** and append an entry. For ten seconds the playground rejects application entries before WAL writes with ENOSPC. Consensus metadata and no-op entries remain available. No disk space is consumed by the fault. The unit test checks filtering. Run `bun run --cwd packages/raft build` then `bun run --cwd packages/raft/playground test:commands` with Docker to verify that the leader's last index stays unchanged and writes recover after clearing the fault on three nodes.

@@ -409,3 +409,16 @@ test("packet loss drops only sampled requests while active",()=>{
   faults.inject("jitter");
   expect(faults.drop()).toBe(false);
 });
+
+test("a full simulated disk rejects application writes before reaching the WAL",async()=>{
+  const faults=new PlaygroundFaults();
+  const writes:string[]=[];
+  const wal={async appendLogEntry(entry:{commandType:string}){writes.push(entry.commandType)}};
+  faults.wrapWal(wal);
+  faults.inject("full");
+  await expect(wal.appendLogEntry({commandType:"APPLICATION"})).rejects.toThrow("ENOSPC");
+  await wal.appendLogEntry({commandType:"NO_OP"});
+  faults.clear();
+  await wal.appendLogEntry({commandType:"APPLICATION"});
+  expect(writes).toEqual(["NO_OP","APPLICATION"]);
+});

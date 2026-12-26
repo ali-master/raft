@@ -482,6 +482,10 @@ export class PlaygroundDashboard {
         this.manager.faults.inject("loss");
         break;
       }
+      case "full": {
+        this.manager.faults.inject("full");
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;

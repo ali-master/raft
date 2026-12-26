@@ -1,4 +1,8 @@
 export const scenarios = {
+  full: [
+    "Fill disk",
+    "Reject application WAL writes with ENOSPC for 10 seconds. Try appending an entry.",
+  ],
   loss: ["Drop RPCs", "Drop about 30% of outgoing RPCs for 10 seconds."],
   jitter: [
     "Delay RPCs",
@@ -33,7 +37,7 @@ export async function stopPair(
     if (result.status === "rejected") throw result.reason;
 }
 
-type Fault = "loss" | "jitter";
+type Fault = "full" | "loss" | "jitter";
 
 export class PlaygroundFaults {
   private until = 0;
@@ -51,6 +55,18 @@ export class PlaygroundFaults {
   }
   get active() {
     return this.now() < this.until ? this.mode : undefined;
+  }
+  wrapWal(wal: {
+    appendLogEntry: (entry: { commandType: string }) => Promise<void>;
+  }) {
+    const append = wal.appendLogEntry.bind(wal);
+    wal.appendLogEntry = async (entry) => {
+      if (entry.commandType === "APPLICATION" && this.active === "full")
+        throw Object.assign(new Error("ENOSPC simulated disk full"), {
+          code: "ENOSPC",
+        });
+      return append(entry);
+    };
   }
   drop() {
     return this.active === "loss" && this.random() < 0.3;

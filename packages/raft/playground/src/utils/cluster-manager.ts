@@ -200,6 +200,12 @@ export class ClusterManager {
         ) => Promise<unknown>;
       };
     };
+    if (this.dashboard?.controls && raftConfig.persistence.walEnabled) {
+      const {walEngine} = node.getLog() as unknown as {
+        walEngine: Parameters<PlaygroundFaults["wrapWal"]>[0];
+      };
+      this.faults.wrapWal(walEngine);
+    }
     const send = network.sendMessage.bind(network);
     network.sendMessage = async (target, type, payload) => {
       if (this.blockedLinks.has(`${nodeId}->${target}`)) {

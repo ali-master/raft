@@ -296,3 +296,16 @@ describe("leader commands over real Redis Raft replication", () => {
     expect(exported.state.metricsHistory.length).toBeLessThanOrEqual(60);
   });
 });
+
+test("full WAL leaves the live leader log unchanged and clearing allows writes", async () => {
+  const log = manager.getLeader()!.node.getLog();
+  const before = log.getLastIndex();
+  expect((await post({ action: "full" })).status).toBe(200);
+  try {
+    const response = await post({ action: "write" });
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain("ENOSPC");
+    expect(log.getLastIndex()).toBe(before);
+  } finally { manager.faults.clear(); }
+  expect((await post({ action: "write" })).status).toBe(200);
+});
