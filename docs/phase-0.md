@@ -187,3 +187,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 WAL recovery preserves the commit index even when its local entries are missing. Startup checks the combined Redis, WAL and snapshot recovery result before campaigning. A missing compacted prefix, an older snapshot, or a commit index beyond the available tail stops startup. Restore a matching node backup before restarting. Never edit the watermark to hide a gap.
 
 Run `bun run --cwd packages/raft test run test/persistence/wal-recovery.spec.ts test/integration/spec-compliance.spec.ts`. The tests remove a snapshot after compaction and exercise both low and high commit indices beyond a recovered tail.
+
+## Interrupted membership transitions
+
+After the leader applies its current-term no-op, heartbeat completion checks for an applied joint configuration without a pending final entry. The leader uses the same finalization routine as a client-initiated change. A reservation prevents concurrent finalizers. A leader outside the target set steps down after finalization.
+
+Run `bun run --cwd packages/raft test run membership test/integration/spec-compliance.spec.ts`. Restart tests cover committed and uncommitted joint entries in a single-voter fixture, asserting a no-op followed by exactly one final configuration. The membership suite covers live multi-node changes.

@@ -375,6 +375,43 @@ describe("Raft specification and durable state", () => {
     await expect(createNode(config)).rejects.toThrow(/snapshot|checksum/i);
   });
 
+  it.each([0, 1])(
+    "finishes an interrupted joint transition exactly once after election (commit %i)",
+    async (leaderCommit) => {
+      const { node, config } = await createNode();
+      const voters = [node.getNodeId()];
+      const joint = { oldPeers: voters, newPeers: voters };
+      await node.handleAppendEntries({
+        term: 1,
+        leaderId: node.getNodeId(),
+        prevLogIndex: 0,
+        prevLogTerm: 0,
+        leaderCommit,
+        entries: [
+          {
+            ...entry(1, 1, 0),
+            commandType: RaftCommandType.CHANGE_CONFIG,
+            commandPayload: joint,
+            checksum: calculateChecksum(joint),
+          },
+        ],
+      });
+      await node.stop();
+      const { node: next } = await createNode(config);
+      expect(next.getActiveConfiguration()).toEqual(joint);
+      await next.forceElection();
+      expect(next.getActiveConfiguration()).toEqual({ newPeers: voters });
+      expect(next.getLog().getEntry(2)?.commandType).toBe(
+        RaftCommandType.NO_OP,
+      );
+      expect(next.getLog().getEntry(3)?.commandType).toBe(
+        RaftCommandType.CHANGE_CONFIG,
+      );
+      expect(next.getLastApplied()).toBe(3);
+      expect(next.getLog().getLastIndex()).toBe(3);
+    },
+  );
+
   it("uses the latest received membership configuration before its commit", async () => {
     const { node } = await createNode();
     const payload = {

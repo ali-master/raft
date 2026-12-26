@@ -167,6 +167,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly replications = new Map<string, Promise<void>>();
   private stateMachineTask: Promise<void> = Promise.resolve();
   private changingMembership = false;
+  private leaderBarrier?: number;
   private incomingSnapshot?: { identity: string; offset: number };
   private snapshotTask: Promise<void> | undefined;
 
@@ -990,6 +991,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       return;
     }
 
+    this.leaderBarrier = undefined;
+    const electionTerm = this.currentTerm;
     this.state = RaftState.LEADER;
     this.clearElectionTimer();
     this.startHeartbeatTimer();
@@ -1011,6 +1014,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       this.currentTerm,
     );
 
+    if (this.state !== RaftState.LEADER || this.currentTerm !== electionTerm)
+      return;
     this.logger.info("Became leader", {
       term: this.currentTerm,
       nodeId: this.config.nodeId,
@@ -1036,6 +1041,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         RaftCommandType.NO_OP,
         {} as TCommand,
       );
+      if (this.state !== RaftState.LEADER || this.currentTerm !== electionTerm)
+        return;
+      this.leaderBarrier = noOpIndex;
       this.matchIndex.set(this.config.nodeId, noOpIndex);
       this.logger.info("Appended no-op entry as new leader", {
         index: noOpIndex,
@@ -1043,6 +1051,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         nodeId: this.config.nodeId,
       });
     } catch (error) {
+      if (this.currentTerm === electionTerm) await this.becomeFollower();
       this.logger.error("Failed to append no-op entry", {
         error,
         nodeId: this.config.nodeId,
@@ -1055,6 +1064,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async becomeFollower(term?: number): Promise<void> {
+    this.leaderBarrier = undefined;
     this.state = RaftState.FOLLOWER;
 
     if (term && term > this.currentTerm) {
@@ -1121,6 +1131,24 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     });
 
     await Promise.allSettled(heartbeatPromises);
+    const { oldPeers, newPeers } = this.committedConfiguration;
+    if (
+      this.state === RaftState.LEADER &&
+      oldPeers &&
+      !this.changingMembership &&
+      !this.pendingConfiguration &&
+      this.leaderBarrier !== undefined &&
+      this.lastApplied >= this.leaderBarrier
+    ) {
+      this.changingMembership = true;
+      try {
+        await this.finishMembershipChange(oldPeers, newPeers);
+      } catch (error) {
+        this.logger.warn("Failed to resume joint membership", { error });
+      } finally {
+        this.changingMembership = false;
+      }
+    }
   }
 
   private async replicateLogToFollowers(): Promise<void> {
@@ -1993,47 +2021,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         );
       }
 
-      this.logger.info(
-        "Initiating cluster configuration change (Phase 2: Proposing Final C_new Configuration)",
-        { newPeers: cNew },
-      );
-      const newConfigPayload: ConfigurationChangePayload = {
-        newPeers: cNew, // cNew was the newPeers list from the joint config
-      };
-
-      const newConfigLogIndex = await this.log.appendEntry(
-        this.currentTerm,
-        RaftCommandType.CHANGE_CONFIG,
-        newConfigPayload,
-      );
-      this.logger.info("Appended C_new (final) configuration entry to log", {
-        index: newConfigLogIndex,
-        payload: newConfigPayload,
-      });
-
-      this.pendingConfiguration = newConfigPayload;
-      this.matchIndex.set(this.config.nodeId, newConfigLogIndex);
-      this.nextIndex.set(this.config.nodeId, newConfigLogIndex + 1);
-
-      await this.replicateLogToFollowers(); // Replicate the C_new entry
-
-      await this.waitForLogEntryCommitment(newConfigLogIndex, 30000); // Wait for 30 seconds max for C_new
-      this.logger.info(
-        "C_new (final) configuration committed and applied by leader.",
-        { index: newConfigLogIndex, activeConfig: this.activeConfiguration },
-      );
-
-      // Give removed members the final commit before ending replication to them.
-      await Promise.all(
-        cOld
-          .filter((peer) => !cNew.includes(peer))
-          .map((peer) => this.replicateLogToPeer(peer)),
-      );
-
-      this.logger.info(
-        "Cluster configuration change to C_new completed successfully on leader.",
-        { finalConfiguration: this.activeConfiguration.newPeers },
-      );
+      await this.finishMembershipChange(cOld, cNew);
     } catch (error) {
       this.logger.error("Failed cluster configuration change process", {
         error,
@@ -2042,6 +2030,60 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     } finally {
       this.changingMembership = false;
     }
+  }
+
+  private async finishMembershipChange(
+    cOld: string[],
+    cNew: string[],
+  ): Promise<void> {
+    const term = this.currentTerm;
+    this.logger.info(
+      "Initiating cluster configuration change (Phase 2: Proposing Final C_new Configuration)",
+      { newPeers: cNew },
+    );
+    const newConfigPayload: ConfigurationChangePayload = {
+      newPeers: cNew, // cNew was the newPeers list from the joint config
+    };
+
+    const newConfigLogIndex = await this.log.appendEntry(
+      this.currentTerm,
+      RaftCommandType.CHANGE_CONFIG,
+      newConfigPayload,
+    );
+    this.logger.info("Appended C_new (final) configuration entry to log", {
+      index: newConfigLogIndex,
+      payload: newConfigPayload,
+    });
+
+    if (this.currentTerm !== term || this.state !== RaftState.LEADER) {
+      this.refreshPendingConfiguration();
+      throw new RaftException("Lost leadership during configuration change.");
+    }
+    this.pendingConfiguration = newConfigPayload;
+    this.matchIndex.set(this.config.nodeId, newConfigLogIndex);
+    this.nextIndex.set(this.config.nodeId, newConfigLogIndex + 1);
+
+    await this.replicateLogToFollowers(); // Replicate the C_new entry
+
+    await this.waitForLogEntryCommitment(newConfigLogIndex, 30000); // Wait for 30 seconds max for C_new
+    this.logger.info(
+      "C_new (final) configuration committed and applied by leader.",
+      { index: newConfigLogIndex, activeConfig: this.activeConfiguration },
+    );
+
+    // Give removed members the final commit before ending replication to them.
+    await Promise.all(
+      cOld
+        .filter((peer) => !cNew.includes(peer))
+        .map((peer) => this.replicateLogToPeer(peer)),
+    );
+
+    this.logger.info(
+      "Cluster configuration change to C_new completed successfully on leader.",
+      { finalConfiguration: this.activeConfiguration.newPeers },
+    );
+    if (!cNew.includes(this.config.nodeId) && this.currentTerm === term)
+      await this.becomeFollower();
   }
 
   // Robust wait for a specific log entry to be committed.
