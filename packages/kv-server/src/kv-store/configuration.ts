@@ -1,7 +1,9 @@
 import {
   Query,
   Post,
+  ParseIntPipe,
   Param,
+  NotFoundException,
   Get,
   Controller,
   Body,
@@ -54,14 +56,51 @@ export class ConfigurationController {
       data,
     );
   }
+  @Get("versions")
+  @Environment()
+  @ApiResponse({ status: 200, type: [Number] })
+  versions(
+    @Param("service") service: string,
+    @Query("environment") environment?: string,
+  ) {
+    return this.spaces.versions(
+      spacePrefix("config", service) + environmentKey(environment),
+    );
+  }
+  @Get("versions/:revision")
+  @Environment()
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["revision", "settings"],
+      properties: {
+        revision: { type: "integer" },
+        settings: { type: "object", additionalProperties: true },
+      },
+    },
+  })
+  version(
+    @Param("service") service: string,
+    @Param("revision", ParseIntPipe) revision: number,
+    @Query("environment") environment?: string,
+  ) {
+    const item = this.spaces.version(
+      spacePrefix("config", service) + environmentKey(environment),
+      revision,
+    );
+    if (!item) throw new NotFoundException("Configuration version not found");
+    return { revision: item.revision, settings: JSON.parse(item.value) };
+  }
   @Get()
   @Environment()
   @ApiResponse({
     status: 200,
     schema: {
       type: "object",
-      required: ["settings"],
+      required: ["settings", "revision"],
       properties: {
+        revision: { type: "integer", nullable: true },
         settings: {
           type: "object",
           additionalProperties: true,
@@ -74,10 +113,11 @@ export class ConfigurationController {
     @Param("service") service: string,
     @Query("environment") environment?: string,
   ) {
-    const { value } = await this.spaces.get(
-      spacePrefix("config", service),
-      environmentKey(environment),
+    const item = this.spaces.version(
+      spacePrefix("config", service) + environmentKey(environment),
     );
-    return { settings: value === null ? null : JSON.parse(value) };
+    return item
+      ? { revision: item.revision, settings: JSON.parse(item.value) }
+      : { revision: null, settings: null };
   }
 }

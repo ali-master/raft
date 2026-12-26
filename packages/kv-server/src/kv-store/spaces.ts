@@ -63,6 +63,27 @@ export class KVSpaces {
       });
     }
   }
+  versions(key: string) {
+    return this.machine.getVersions(key).map((item) => item.revision);
+  }
+  version(key: string, revision?: number) {
+    const applied = this.machine.getRevision();
+    if (
+      revision !== undefined &&
+      (!Number.isSafeInteger(revision) || revision < 0 || revision > applied)
+    )
+      return null;
+    const result = this.machine.at(key, revision ?? applied);
+    if (
+      result.value === null ||
+      (revision !== undefined && revision !== result.modified)
+    )
+      return null;
+    return {
+      revision: result.modified!,
+      value: this.encryption.decrypt(result.value),
+    };
+  }
   async get(prefix: string, key: string) {
     const value = await this.machine.getValue(prefix + key);
     return { value: value === null ? null : this.encryption.decrypt(value) };

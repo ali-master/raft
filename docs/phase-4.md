@@ -131,3 +131,9 @@ These administrative routes do not inherit tenant authorization. Restrict them t
 Add `?environment=stage` or `?environment=prod` to configuration requests. The default is `default`. Environment identifiers are case-sensitive and allow 1 to 80 ASCII letters, digits, underscores or hyphens. Identical service names in different environments have independent values. The boundaries are logical. Use access controls around the HTTP service to restrict each environment.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### Configuration versioning
+
+GET `/configuration/{service}/versions?environment=prod` for the chronological list of retained revisions. Insert `/{revision}` after `versions` for the exact document. A revision that belongs to another environment, service or key returns 404. The ordinary GET returns the last modification revision alongside the settings. Missing documents return null fields. A replica can lag the leader.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.

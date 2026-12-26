@@ -856,7 +856,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("isolates configuration environments and rejects invalid environment names", async () => {
-    const route = `${baseUrl  }/configuration/env-test?environment=`;
+    const route = `${baseUrl}/configuration/env-test?environment=`;
     const write = (env: string) =>
       fetch(route + env, {
         method: "POST",
@@ -870,6 +870,38 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       expect((await (await fetch(route + env)).json()).settings).toEqual({
         env,
       });
-    expect((await (await fetch(`${route  }default`)).json()).settings).toBeNull();
+    expect((await (await fetch(`${route}default`)).json()).settings).toBeNull();
+  });
+
+  it("versions configuration documents by exact service and environment revision", async () => {
+    const route = `${baseUrl  }/configuration/versions-test`;
+    const publish = async (n: number, env: string) =>
+      (
+        await (
+          await fetch(`${route  }?environment=${  env}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: { n } }),
+          })
+        ).json()
+      ).revision;
+    const first = await publish(1, "prod");
+      const other = await publish(2, "dev");
+      const last = await publish(3, "prod");
+    expect(
+      await (await fetch(`${route  }/versions?environment=prod`)).json(),
+    ).toEqual([first, last]);
+    expect(
+      await (
+        await fetch(`${route  }/versions/${  first  }?environment=prod`)
+      ).json(),
+    ).toEqual({ revision: first, settings: { n: 1 } });
+    expect(
+      (await fetch(`${route  }/versions/${  other  }?environment=prod`)).status,
+    ).toBe(404);
+    expect(await (await fetch(`${route  }?environment=prod`)).json()).toEqual({
+      revision: last,
+      settings: { n: 3 },
+    });
   });
 });
