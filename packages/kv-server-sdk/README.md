@@ -150,20 +150,20 @@ try {
 
 `createClient` and `createConfig` are exported by the generated `client` subdirectory, not the package root. For the built package, use `@usex/kv-server-sdk/lib/client/client`. Alternatively, configure the shared `client` with `client.setConfig({ baseUrl })`, importing it from `./src/client/client.gen` (or `@usex/kv-server-sdk/lib/client/client.gen` after installation).
 
-Use separate client instances for different origins. The server does not currently enforce bearer authentication; an Authorization header alone does not add access control.
+Use separate client instances for different origins. Use the scoped bearer token only with its intended tenant endpoint. Keep other administrative and public KV routes on a trusted network.
 
 ## Operation reference
 
-These are the exact function names produced by the current server schema. All return promises. Optional options can be omitted only when the shared client already has a usable base URL.
+The tables show common generated operations. See the [KV guide](../../docs/phase-4.md) for the full HTTP contract, environment-specific configuration and SSE. All return promises. Optional options can be omitted only when the shared client already has a usable base URL.
 
 ### Key-value operations
 
 | Function                                | Request                                 | Successful behavior                                                                             |
 | --------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `kvStoreControllerGetValue(options)` | GET with path.key | 200 with a string or JSON null |
-| `kvStoreControllerListKeys(options?)` | GET /kv | 200 with a string array |
+| `kvStoreControllerListKeys(options?)` | GET /kv with optional query.prefix | 200 with a string array |
 | `kvStoreControllerDeleteValue(options)` | DELETE with path.key | 200 with an empty body even if absent |
-| `kvStoreControllerSetValue(options)` | POST with path.key and body.value (string) | 201 with an empty body |
+| `kvStoreControllerSetValue(options)` | POST with path.key, body.value (string) and optional body.ttlMs | 201 with an empty body |
 
 The server rejects extra fields and non-string values with HTTP 400.
 
@@ -214,7 +214,7 @@ bun run test
 bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts
 ```
 
-The package test command permits zero tests. The build prints a skip message when generated source is absent. Neither proves a client exists or the HTTP contract works. The contract suite contains known regression failures; successful generation does not resolve them.
+The SDK build compiles the handwritten configuration watcher even in a fresh checkout. Generate the OpenAPI client before importing the package root. The KV server integration suite regenerates and checks the client against the local Fastify application.
 
 ## Troubleshooting
 

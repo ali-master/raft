@@ -60,7 +60,7 @@ bun run start:prod
 # bun run start:dev
 ```
 
-The HTTP listener binds to `0.0.0.0`. Open `http://127.0.0.1:3000/api` for Swagger. This application does not currently enforce authentication; the Swagger bearer-auth definition is documentation, not a guard. Keep evaluation deployments on a trusted local network.
+The HTTP listener binds to `0.0.0.0`. Open `http://127.0.0.1:3000/api` for Swagger. Bearer authorization applies to [tenant routes](../../docs/phase-4.md#multi-tenancy). Other endpoints, including the Raft RPC, public KV, service registry and configuration APIs, require separate network access controls. Keep evaluation deployments private.
 
 ## First write and read
 
@@ -104,12 +104,23 @@ Paths below are relative to the node's HTTP base URL, for example `http://127.0.
 
 | Method / path     | Request                                 | Successful response                                                                                                      |
 | ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `POST /kv/:key`   | JSON `{ "value": string }`              | `201`, no payload; replaces any existing value. Send to the leader.                                                      |
-| `GET /kv/:key`    | No body                                 | `200` plain-text string if present; `200` JSON `null` if absent.                                                         |
-| `DELETE /kv/:key` | No body                                 | `200`, no payload. Send to the leader.                                                                                   |
-| `GET /kv`         | No body or pagination/filter parameters | `200` JSON array of key strings. Current implementation lists the entire application Redis DB, including unrelated keys. |
+| `POST /kv/:key` | JSON `{ "value": string, "ttlMs"?: number }` | 201 with an empty body on the leader |
+| `GET /kv/:key` | No body | 200 with a plain-text string or JSON null for a missing key |
+| `DELETE /kv/:key` | No body | 200 with an empty body on the leader |
+| `GET /kv` | Optional literal `prefix` query | 200 with a JSON array of live public keys |
 
-There is no `{ key, value, encrypted }` read wrapper, `{ keys, total }` list wrapper, TTL API, transaction API, compare-and-set, or distributed-lock endpoint. Do not call `.json()` on a present string value, or on empty write/delete responses. Use content type to distinguish an absent value from the literal string `"null"`.
+Use content type to distinguish an absent value from the literal string `"null"`. Avoid parsing empty responses as JSON. Reads use the local applied view. See the [versioned KV guide](../../docs/phase-4.md) for request examples, error handling and migration constraints.
+
+| Capability | Routes or configuration |
+| --- | --- |
+| [History](../../docs/phase-4.md#revision-history) | `/kv/:key/history`, `/kv/:key/at/:revision` |
+| [Transactions](../../docs/phase-4.md#atomic-transactions) | `/kv/actions/transaction`, `/kv/actions/batch`, `/kv/:key/cas` |
+| [Watches](../../docs/phase-4.md#watch-api) | `/kv/events/watch` |
+| [Leases](../../docs/phase-4.md#key-leases) | `/kv/leases/grant`, `/kv/leases/:id/renew`, `/kv/leases/:id` |
+| [Isolation](../../docs/phase-4.md#namespaces) | `/namespaces/:namespace/keys`, `/tenants/:namespace/keys`, `KV_TENANT_ACCESS`, `KV_TENANT_QUOTAS` |
+| [Discovery](../../docs/phase-4.md#service-registry) | `/registry/:service` |
+| [Service settings](../../docs/phase-4.md#dynamic-service-configuration) | `/configuration/:service`, `KV_CONFIG_SCHEMAS` |
+| [RESP2 compatibility](../../docs/phase-4.md#redis-protocol-compatibility) | Optional `KV_RESP_PORT` on loopback |
 
 ### Consensus status
 
@@ -227,7 +238,7 @@ Defaults below are used when options are **unset**. Timeouts/intervals are milli
 | `RAFT_NODE_ID`, `RAFT_CLUSTER_ID`                                                                            | `node-1`, `kv-cluster`; use stable identities.                                               |
 | `RAFT_HTTP_HOST`, `RAFT_HTTP_PORT`                                                                           | `0.0.0.0`, `4000`; advertised Raft endpoint, not a second server listener.                   |
 | `RAFT_REDIS_KEY_PREFIX`                                                                                      | `raft:<clusterId>:` for Raft state/log keys; empty string selects legacy unprefixed storage. |
-| `RAFT_REDIS_TTL`                                                                                             | `3600` seconds; state/log expiry, not application-value TTL.                                 |
+| `RAFT_REDIS_TTL`                                                                                             | Legacy setting ignored for durable Raft keys. Use `ttlMs` for individual KV writes.                                 |
 | `RAFT_ELECTION_MIN`, `RAFT_ELECTION_MAX`, `RAFT_HEARTBEAT_INTERVAL`                                          | `150`, `300`, `50`.                                                                          |
 | `RAFT_MAX_LOG_ENTRIES`, `RAFT_SNAPSHOT_THRESHOLD`                                                            | `10000`, `1000`.                                                                             |
 | `RAFT_ENABLE_SNAPSHOTS`, `RAFT_SNAPSHOT_INTERVAL`                                                            | `true`, `300000`.                                                                            |
@@ -265,7 +276,7 @@ Application values are encrypted, but keys and metadata are not secret. Keep bac
 
 Raft persistence uses `RAFT_REDIS_KEY_PREFIX`, defaulting to `raft:<RAFT_CLUSTER_ID>:`. An explicitly empty value retains `<nodeId>:state` and `<nodeId>:log:<index>`. Stop all members before a prefix migration; back up first, move only the intended cluster's keys, avoid overwriting destination keys, and restart all members with the same effective prefix. Merely editing configuration does not move data.
 
-The application hash name is `kv:` + `JSON.stringify([clusterId, nodeId])` + `:data`. Reserve that key and its `:restore:` suffix for this node. Keys are fields inside the hash. Snapshots contain only these fields. A restore replaces that hash atomically or removes it for an empty snapshot.
+The application hash name is `kv:` + `JSON.stringify([clusterId, nodeId])` + `:data`. Reserve that key and its `:restore:` suffix for this node. Keys are fields inside the hash. Version 2 snapshots include the live hash and encrypted revision history. Review [upgrade guidance](../../docs/phase-4.md#multi-version-storage) and the [reserved prefix](../../docs/phase-4.md#namespaces) before switching binaries. A restore replaces that hash atomically or removes it for an empty snapshot.
 
 **Upgrade from the unscoped layout.** Stop writers and back up Redis, Raft files and encryption keys. Old raw keys are never scanned or adopted. Export an explicit allowlist of application keys through the old API while it is readable, then replay their string values through the new leader in a fresh cluster. Verify values and counts before switching clients. Keep the old deployment intact for rollback. Nonempty legacy snapshots may contain unrelated secrets and are rejected. No migration runs at startup.
 

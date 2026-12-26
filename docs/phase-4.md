@@ -171,3 +171,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 The [SDK example](../packages/kv-server-sdk/README.md#live-configuration) uses `watchConfiguration` with a synchronous application validator. It keeps the latest valid, structured-cloneable result when an older event arrives or parsing fails. Use a fresh watcher for a different cluster. Shut it down explicitly.
 
 Run `bun run --cwd packages/kv-server-sdk build` and `bun run --cwd packages/kv-server-sdk test` to check version ordering, invalid documents, defensive copies and disposal. The client test uses an injected EventTarget. The server integration suite exercises the HTTP event stream separately.
+
+## Phase verification
+
+Run the [workspace checks](phase-2.md#phase-verification) and `bun run --cwd packages/kv-server-sdk test`. The phase checkpoint passed builds, type checks, lint and 479 tests across core (283), Nest (82), Nest playground (31), KV (60), Observatory (22) and SDK (1).
+
+The tests use disposable data. Before upgrading a legacy deployment, rehearse recovery from a common checkpoint across all replicas and size memory for retained history. No production migration or mixed-version rollout was exercised.

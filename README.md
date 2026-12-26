@@ -72,6 +72,7 @@ Follow the [core package guide](./packages/raft/README.md) to configure a node a
 - [Phase 1 — Reads, quorum, learners, replication, retries and Multi-Raft](./docs/phase-1.md)
 - [Phase 2 — Storage, transports, discovery and recovery](./docs/phase-2.md)
 - [Phase 3 — NestJS decorators, scheduling, coordination and testing](./docs/phase-3.md)
+- [Phase 4 — Versioned KV, streaming, leases, tenants and configuration](./docs/phase-4.md)
 
 ## What is implemented
 
