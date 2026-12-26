@@ -89,3 +89,9 @@ Segment metadata, file names, hard-state adapter keys, application-owned state, 
 The same `persistence.encryption` protects encoded snapshots, incremental manifests and blocks, incoming partial chunks and their resume checkpoints. The chunk offset counts plaintext bytes. Reopening an encrypted partial transfer reconstructs its current length by reading the saved chunks. Budget memory for the assembled snapshot. The ciphertext is local to each node. Use authenticated transport independently. Incremental block file names reveal repeated block hashes. Use full snapshots when revealing repeated blocks is unacceptable.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t snapshot`. The transfer test exercises plaintext and encrypted restart, checks the partial file, checkpoint, manifest and block encodings, verifies the resumed offset, then restarts again to restore the applied values.
+
+## Automatic key rotation
+
+Call `const stop = keys.startRotation(60000, loadCurrentKey, reportError)`. The asynchronous loader returns a durable `{ id, key }` from a secret manager. Set a provider timeout and use a nonthrowing error callback. Polling begins after the interval and waits for each load to finish before scheduling another. Call `stop()` during shutdown.
+
+A fresh ID changes future writes. Repeating the current ID and bytes is harmless. An invalid key, provider error or historical ID reuse leaves the current key in place. Rotation does not rewrite files or reusable blocks. Load all required historical keys when constructing the key set on restart. Retain them until all dependent backups, partial transfers and snapshots expire. The encryption suite uses a fake clock to check successful rotation, failed loads, duplicate IDs, historical reads and cancellation.

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { rm, readFile, readdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it, expect } from "vitest";
+import { vi, it, expect } from "vitest";
 import {
   RaftLogger,
   RaftCommandType,
@@ -49,9 +49,7 @@ it.each([true, false])(
       const payload = "private command".repeat(200);
       await first.appendEntry(1, RaftCommandType.APPLICATION, payload);
       await first.closeWAL();
-      const [key] = await store.keys(
-        `${config.redis.keyPrefix ?? ""  }n:log:*`,
-      );
+      const [key] = await store.keys(`${config.redis.keyPrefix ?? ""}n:log:*`);
       expect(await store.get(key!)).toMatch(/^enc1:one:/);
       if (walEnabled) {
         const file = (await readdir(dir)).find((name) => name.endsWith(".wal"));
@@ -75,3 +73,35 @@ it.each([true, false])(
     }
   },
 );
+
+it("rotates only to valid new key IDs and keeps older data readable", async () => {
+  vi.useFakeTimers();
+  const error = vi.fn();
+  const keys = ring();
+  const bytes = Buffer.from("state");
+  const old = keys.seal(bytes, "snapshot");
+  const next = randomBytes(32);
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ id: "next", key: next })
+    .mockRejectedValueOnce(new Error("provider"))
+    .mockResolvedValueOnce({ id: "next", key: randomBytes(32) })
+    .mockResolvedValue({ id: "bad", key: Buffer.alloc(1) });
+  const stop = keys.startRotation(1000, load, error);
+  try {
+    expect(() => keys.startRotation(1000, load, error)).toThrow();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(error).toHaveBeenCalledTimes(3);
+    expect(keys.open(old, "snapshot")).toEqual(bytes);
+    const latest = keys.seal(bytes, "snapshot");
+    expect(new AtRestKeys("next", { next }).open(latest, "snapshot")).toEqual(
+      bytes,
+    );
+    stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(4);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
