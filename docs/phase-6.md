@@ -140,3 +140,9 @@ Back up, check all voters are ready and verify protocol and data format compatib
 For three voters, run `helm upgrade orders ops/operator/chart --reuse-values --set image=raft-kv:v2,partition=2`. Wait until the controller copies the image and partition to the StatefulSet. Run `kubectl rollout status sts/orders` and check that only orders-2 changed. Verify reads and replication, then repeat with partition 1 and finally 0. For a full automatic rollout use the default 0. A partition equal to the replica count pauses replacements. The chart and CRD use the same ordinal boundary.
 
 If a canary fails, revert the release and confirm the old template has been reconciled. Kubernetes may require deleting the failed pod after rollback. Verify a healthy majority first and retain its PVC. Never roll back an incompatible storage migration. Test with `node --test ops/operator/check.mjs` and two image tags on a disposable cluster.
+
+## Protocol negotiation
+
+Leave `protocolVersions` unset for the existing v1 RPC envelope. Set `protocolVersions: [1, 2]` on both senders and receivers during a rolling upgrade. Each request advertises supported versions. The receiver chooses the highest common version before dispatch. V2 echoes an independent random RPC ID and version in each response. The sender rejects mismatches. Missing version fields mean v1. The log format, transport codecs and snapshot formats still need independent compatibility checks.
+
+Only require `[2]` once all members support v2. A legacy binary can process an incoming request before its v1 reply is rejected. Version negotiation does not authenticate peers. Keep authenticated transport enabled. Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts` to exercise a mixed cluster, incompatible requests before term changes and mismatched acknowledgments.

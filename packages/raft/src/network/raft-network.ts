@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { checkReply } from "./protocol";
 import { traceRpc } from "../monitoring/tracing";
 import type Redis from "ioredis";
 import { performance } from "node:perf_hooks";
@@ -173,6 +175,9 @@ export class RaftNetwork {
             ? (this.config.network.replicationTimeout ?? 2000)
             : 2000,
       );
+      const { protocolVersions } = this.config;
+      const rpcId = protocolVersions?.includes(2) ? randomUUID() : undefined;
+      const envelope = protocolVersions ? { ...headers, protocolVersions, rpcId } : headers;
       // Check if target exists
       if (this.config.transport) {
         const controller = new AbortController();
@@ -196,7 +201,7 @@ export class RaftNetwork {
             aborted,
             this.config.transport.request(
               {
-                ...headers,
+                ...envelope,
                 clusterId: this.config.clusterId,
                 from: this.config.nodeId,
                 to: targetNodeId,
@@ -214,6 +219,7 @@ export class RaftNetwork {
             throw new RaftNetworkException(
               "Aborted or invalid transport reply",
             );
+          checkReply(protocolVersions, rpcId, reply);
           this.recordSuccess(targetNodeId);
           return reply as T;
         } finally {
@@ -230,7 +236,7 @@ export class RaftNetwork {
       const targetQueueKey = `raft:cluster:${this.config.clusterId}:queue:${targetNodeId}`;
 
       const message = {
-        ...headers,
+        ...envelope,
         from: this.config.nodeId,
         to: targetNodeId,
         type: messageType,
@@ -300,6 +306,7 @@ export class RaftNetwork {
       }
 
       const responseData = JSON.parse(result[1]);
+      checkReply(protocolVersions, rpcId, responseData.payload);
 
       this.logger.info("NETWORK: Response received", {
         from: this.config.nodeId,

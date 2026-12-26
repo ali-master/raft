@@ -1,3 +1,4 @@
+import { negotiate, checkReply } from "../../src/network/protocol";
 import {
   SimpleSpanProcessor,
   InMemorySpanExporter,
@@ -19,6 +20,7 @@ it("elects, replicates and reads over a supplied transport without Redis", async
   const bus = new Map<string, RaftReceiver>();
   const dir = await mkdtemp(join(tmpdir(), "raft-trans-"));
   const ids = ["a", "b", "c"];
+  const versions = new Set<number>();
   const values = [0, 0, 0];
   const nodes = ids.map((nodeId, i) => {
     const transport: RaftTransport = {
@@ -32,16 +34,20 @@ it("elects, replicates and reads over a supplied transport without Redis", async
         signal.throwIfAborted();
         const receiver = bus.get(message.to);
         if (!receiver) throw new Error("Offline");
-        return receiver(message);
+        const reply = await receiver(message);
+        versions.add(reply.protocolVersion ?? 1);
+        return reply;
       },
     };
     const config = createTestConfig({
       nodeId,
+      clusterId: "versions",
       peers: ids,
       storage: new MemoryStorage(),
       transport,
       electionTimeout: [3000, 6000],
     });
+    if (i !== 2) config.protocolVersions = [1, 2];
     config.tracer = provider.getTracer("test");
     config.redis = { host: "127.0.0.1", port: 1 };
     config.persistence = {
@@ -78,11 +84,31 @@ it("elects, replicates and reads over a supplied transport without Redis", async
       }),
     ).rejects.toThrow("destination");
     const leader = nodes[0]!;
+    const term = leader.getCurrentTerm();
+    for (const protocolVersions of [[3], [2], [], [0]]) {
+      await expect(
+        bus.get("a")!({
+          from: "b",
+          to: "a",
+          clusterId: "versions",
+          type: MessageType.VOTE_REQUEST,
+          protocolVersions,
+          payload: {
+            candidateId: "b",
+            term: 999,
+            lastLogIndex: 0,
+            lastLogTerm: 0,
+          },
+        }),
+      ).rejects.toThrow(/protocol|correlation/i);
+    }
+    expect(leader.getCurrentTerm()).toBe(term);
     await leader.forceElection();
     expect(leader.getState()).toBe(RaftState.LEADER);
     await leader.appendLog(2);
     expect(await leader.read(() => values[0])).toBe(2);
     await vi.waitFor(() => expect(values).toEqual([2, 2, 2]));
+    expect(versions).toEqual(new Set([1, 2]));
     expect(nodes.every((n) => n.storage.status === "wait")).toBe(true);
     await nodes[1]!.stop();
     await leader.appendLog(3);
@@ -117,4 +143,12 @@ it("elects, replicates and reads over a supplied transport without Redis", async
       "raft.peer",
     ]);
   await provider.shutdown();
+});
+
+it("rejects downgrade and mismatched protocol acknowledgments", () => {
+  expect(negotiate([1, 2], [3, 2, 1])).toBe(2);
+  expect(() => checkReply([2], "one", { term: 1 })).toThrow(/protocol/);
+  expect(() =>
+    checkReply([1, 2], "one", { term: 1, protocolVersion: 2, rpcId: "other" }),
+  ).toThrow(/protocol/);
 });

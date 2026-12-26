@@ -12,6 +12,8 @@ import type {
 } from "./messages";
 
 export type RaftRequest = {
+  protocolVersions?: readonly number[];
+  rpcId?: string;
   traceparent?: string;
   clusterId: string;
   from: string;
@@ -23,11 +25,12 @@ export type RaftRequest = {
   | { type: MessageType.INSTALL_SNAPSHOT; payload: InstallSnapshotRequest }
   | { type: MessageType.TIMEOUT_NOW_REQUEST; payload: TimeoutNowRequest }
 );
-export type RaftReply =
+export type RaftReply = { protocolVersion?: number; rpcId?: string } & (
   | VoteResponse
   | PreVoteResponse
   | AppendEntriesResponse
-  | InstallSnapshotResponse;
+  | InstallSnapshotResponse
+);
 export type RaftReceiver = (request: RaftRequest) => Promise<RaftReply>;
 
 export interface RaftTransport {

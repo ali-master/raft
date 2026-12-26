@@ -3,6 +3,7 @@ import {
   readSnapshotFile,
   readPartial,
 } from "../persistence/snapshot-blocks";
+import { negotiate } from "../network/protocol";
 import { traceRpc } from "../monitoring/tracing";
 import { encodeArchive } from "../persistence/recovery-archive";
 import { createHash } from "node:crypto";
@@ -247,6 +248,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     private readonly sharedStorage?: Redis,
   ) {
     super();
+    if (config.protocolVersions !== undefined &&
+        (!Array.isArray(config.protocolVersions) || !config.protocolVersions.length ||
+         config.protocolVersions.length > 2 || config.protocolVersions.some(v => v !== 1 && v !== 2)))
+      throw new RaftValidationException("Invalid protocol versions");
     if(config.admittedNodes!==undefined) {
       if(!Array.isArray(config.admittedNodes)||config.admittedNodes.some(id=>typeof id!=="string"||!id.trim()))
         throw new RaftValidationException("Invalid admission policy");
@@ -3061,9 +3066,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     this.checkAdmission(message.from);
     if(this.admitted && message.from !== (message.type===MessageType.VOTE_REQUEST || message.type===MessageType.PRE_VOTE_REQUEST ? message.payload.candidateId : message.payload.leaderId))
       throw new RaftValidationException("RPC sender mismatch");
-    return traceRpc(this.config, message.from, message.type, message, () =>
+    const version = negotiate(this.config.protocolVersions, message.protocolVersions);
+    if (version === 2 && (typeof message.rpcId !== "string" || !message.rpcId || message.rpcId.length > 128))
+      throw new RaftValidationException("Missing RPC correlation ID");
+    const result = await traceRpc(this.config, message.from, message.type, message, () =>
       this.processRequest(message),
     );
+    return version === 2 ? { ...result, protocolVersion: version, rpcId: message.rpcId } : result;
   }
 
   private async processRequest(message: RaftRequest): Promise<RaftReply> {

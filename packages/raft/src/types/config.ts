@@ -5,6 +5,7 @@ import type { LogLevel } from "../constants";
 import type { Tracer } from "@opentelemetry/api";
 
 export interface RaftConfiguration {
+  protocolVersions?: readonly (1 | 2)[];
   tracer?: Tracer;
   nodeId: string;
   clusterId: string;
