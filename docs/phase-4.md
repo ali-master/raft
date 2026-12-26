@@ -119,3 +119,9 @@ POST `/registry/{service}` with `{"instance":"api-1","url":"https://api.internal
 Use the returned lease ID with the standard renew and revoke endpoints. Registering the same instance detaches the old lease. Missed renewals trigger committed removal through the TTL sweep. Only allow trusted writers to register destinations and check destinations at the consumer before use. Registry routes are separate from tenant routes and have no tenant authentication.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check URL validation, replacement, stale lease revocation and automatic expiry.
+
+## Dynamic service configuration
+
+POST `/configuration/{service}` with `{"settings":{"locale":"fa","workers":4}}` to replace the entire settings document through the leader. GET the same route for the current local settings, or null if unpublished. Service IDs follow namespace naming rules. Settings are JSON objects limited to 65536 UTF-8 bytes after serialization. The storage layer encrypts documents and separates them from public keys.
+
+These administrative routes do not inherit tenant authorization. Restrict them to trusted operators and services. Avoid storing secrets in configuration, since previous values remain in history. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` for document validation, reads, writes and client generation.

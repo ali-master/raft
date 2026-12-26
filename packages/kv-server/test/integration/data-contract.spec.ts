@@ -810,7 +810,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("discovers leased service instances and ignores obsolete registrations", async () => {
-    const path = `${baseUrl  }/registry/db`;
+    const path = `${baseUrl}/registry/db`;
     const submit = (url: string, ttlMs = 10000) =>
       fetch(path, {
         method: "POST",
@@ -830,5 +830,28 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     await vi.waitFor(async () => expect(await list()).toEqual([]), {
       timeout: 4000,
     });
+  });
+
+  it("stores dynamic configuration documents outside public key space", async () => {
+    const route = `${baseUrl  }/configuration/catalog`;
+    const post = (settings: unknown) =>
+      fetch(route, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings }),
+      });
+    expect((await (await fetch(route)).json()).settings).toBeNull();
+    for (const bad of [false, null, [], { big: "a".repeat(65537) }])
+      expect((await post(bad)).status).toBe(400);
+    const doc = {
+      label: "محصول",
+      limits: { max: 4 },
+      colors: ["red", "green"],
+    };
+    expect((await post(doc)).status).toBe(201);
+    expect((await (await fetch(route)).json()).settings).toEqual(doc);
+    expect(
+      (await kv.listKeys()).some((key) => key.includes("config:catalog")),
+    ).toBe(false);
   });
 });
