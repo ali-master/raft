@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { MetricsService } from "../../shared/services/metrics.service";
 import {
   Injectable,
   BadRequestException,
@@ -24,6 +26,7 @@ export interface Player {
   joinedAt: Date;
   lastSeen: Date;
   isActive: boolean;
+  joinId?: string;
 }
 
 export interface Game {
@@ -69,6 +72,7 @@ export class GameServerService {
     private readonly raftService: RaftService,
     private readonly eventBus: EventBusService,
     private readonly logger: LoggerService,
+    private readonly metrics: MetricsService,
   ) {
     this.nodeId = process.env.NODE_ID || "unknown";
     this.startCleanupWorker();
@@ -144,6 +148,7 @@ export class GameServerService {
 
     const player: Player = {
       id: playerId,
+      joinId: randomUUID(),
       name: playerName,
       score: 0,
       position: this.getSpawnPosition(game),
@@ -161,6 +166,9 @@ export class GameServerService {
     };
 
     await this.raftService.propose(operation);
+    if (game.players.get(playerId)?.joinId !== player.joinId) {
+      throw new BadRequestException("Player admission was rejected");
+    }
     this.logger.log(`Player ${playerId} joined game ${gameId}`, "GameServer");
 
     return player;
@@ -322,8 +330,53 @@ export class GameServerService {
     };
   }
 
-  // Internal method called by event handler
+  snapshot() {
+    return Array.from(this.games.values(), (game) => ({
+      ...game,
+      players: Array.from(game.players.values()),
+    }));
+  }
+
+  restore(rows: ReturnType<GameServerService["snapshot"]>) {
+    if (!Array.isArray(rows)) throw new Error("Invalid games snapshot");
+    const games = new Map<string, Game>();
+    const memberships = new Map<string, string>();
+    for (const row of rows) {
+      if (
+        typeof row?.id !== "string" ||
+        !Array.isArray(row.players) ||
+        !Object.values(GameState).includes(row.state)
+      )
+        throw new Error("Invalid game");
+      const game = {
+        ...row,
+        players: new Map<string, Player>(),
+        createdAt: new Date(row.createdAt),
+        startedAt: row.startedAt ? new Date(row.startedAt) : undefined,
+        finishedAt: row.finishedAt ? new Date(row.finishedAt) : undefined,
+      };
+      for (const player of row.players) {
+        if (typeof player?.id !== "string") throw new Error("Invalid player");
+        game.players.set(player.id, this.decodePlayer(player));
+        if (game.state !== GameState.FINISHED)
+          memberships.set(player.id, row.id);
+      }
+      games.set(row.id, game);
+    }
+    this.games = games;
+    this.playerToGame = memberships;
+  }
+
+  private decodePlayer(player: Player): Player {
+    return {
+      ...player,
+      joinedAt: new Date(player.joinedAt),
+      lastSeen: new Date(player.lastSeen),
+    };
+  }
+
   applyOperation(operation: GameOperation) {
+    const start = performance.now();
     switch (operation.type) {
       case "CREATE_GAME":
         this.applyCreateGame(operation);
@@ -350,12 +403,20 @@ export class GameServerService {
         this.applyDeleteGame(operation);
         break;
     }
+    const labels = { node: this.nodeId, type: operation.type };
+    this.metrics.incrementCounter("game_operations_committed_total", labels);
+    this.metrics.observeHistogram(
+      "game_operation_apply_duration_seconds",
+      (performance.now() - start) / 1000,
+      labels,
+    );
   }
 
   private applyCreateGame(operation: GameOperation) {
     const gameData = operation.game!;
     const game: Game = {
-      ...(gameData as Game),
+      ...structuredClone(gameData as Game),
+      createdAt: new Date(gameData.createdAt!),
       players: new Map(),
     };
 
@@ -371,8 +432,14 @@ export class GameServerService {
     const game = this.games.get(operation.gameId!);
     if (!game) return;
 
-    const player = operation.player!;
-    game.players.set(player.id, player as Player);
+    if (
+      game.players.size >= game.maxPlayers ||
+      ![GameState.WAITING, GameState.IN_PROGRESS].includes(game.state) ||
+      this.playerToGame.has(operation.player!.id!)
+    )
+      return;
+    const player = this.decodePlayer(operation.player as Player);
+    game.players.set(player.id, player);
     this.playerToGame.set(player.id, game.id);
 
     this.eventBus.emitGameEvent("player_joined", {
@@ -404,7 +471,7 @@ export class GameServerService {
     // If game is empty, mark for cleanup
     if (game.players.size === 0 && game.state !== GameState.FINISHED) {
       game.state = GameState.FINISHED;
-      game.finishedAt = new Date();
+      game.finishedAt = new Date(operation.timestamp);
     }
 
     this.logger.debug(
@@ -418,7 +485,7 @@ export class GameServerService {
     if (!game) return;
 
     game.state = GameState.IN_PROGRESS;
-    game.startedAt = new Date();
+    game.startedAt = new Date(operation.timestamp);
 
     this.eventBus.emitGameEvent("started", { gameId: game.id });
     this.logger.debug(`Game ${game.id} started`, "GameServer");
@@ -432,7 +499,7 @@ export class GameServerService {
     if (!player) return;
 
     Object.assign(player, operation.data);
-    player.lastSeen = new Date();
+    player.lastSeen = new Date(operation.timestamp);
 
     this.eventBus.emitGameEvent("player_updated", {
       gameId: game.id,
@@ -458,12 +525,13 @@ export class GameServerService {
     if (!game) return;
 
     game.state = GameState.FINISHED;
-    game.finishedAt = new Date();
+    game.finishedAt = new Date(operation.timestamp);
     game.winner = operation.data?.winnerId;
 
     // Remove all players from tracking
     game.players.forEach((player) => {
-      this.playerToGame.delete(player.id);
+      if (this.playerToGame.get(player.id) === game.id)
+        this.playerToGame.delete(player.id);
     });
 
     this.eventBus.emitGameEvent("finished", {
@@ -479,7 +547,8 @@ export class GameServerService {
 
     // Remove all players from tracking
     game.players.forEach((player) => {
-      this.playerToGame.delete(player.id);
+      if (this.playerToGame.get(player.id) === game.id)
+        this.playerToGame.delete(player.id);
     });
 
     this.games.delete(operation.gameId!);
@@ -575,11 +644,13 @@ export class GameServerService {
 
       // Delete old games
       gamesToDelete.forEach((gameId) => {
-        this.raftService.propose({
-          type: "DELETE_GAME",
-          gameId,
-          timestamp: Date.now(),
-        });
+        this.raftService
+          .propose({
+            type: "DELETE_GAME",
+            gameId,
+            timestamp: now,
+          })
+          .catch((error) => this.logger.error(String(error)));
       });
 
       if (gamesToDelete.length > 0) {

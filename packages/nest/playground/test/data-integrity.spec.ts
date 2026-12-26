@@ -199,10 +199,24 @@ describe("Nest playground: committed application data", () => {
 
   it("stores a created game and accepts a player", async () => {
     const games = module.get(GameServerService);
-    const game = await games.createGame("Audit game");
+    const game = await games.createGame("Audit game", 2);
     expect(games.getGame(game.id)?.name).toBe("Audit game");
     await games.joinGame(game.id, "alice", "Alice");
     expect(games.getGame(game.id)?.players.has("alice")).toBe(true);
+    const results = await Promise.allSettled(
+      ["bob", "chris"].map((id) => games.joinGame(game.id, id, id)),
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const machine = new PlaygroundStateMachine(module.get(ModuleRef));
+    const data = await machine.getSnapshotData();
+    await games.leaveGame(game.id, "alice");
+    await machine.applySnapshot(data);
+    expect(games.getPlayerGames("alice")?.players.size).toBe(2);
+    expect(
+      games.getGame(game.id)?.players.get("alice")?.joinedAt,
+    ).toBeInstanceOf(Date);
   });
 
   it("derives cache expiry from the committed command timestamp", async () => {

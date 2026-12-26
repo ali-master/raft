@@ -105,3 +105,9 @@ Run `bun run --cwd packages/nest/playground test -t "ownership|concurrent lock"`
 The queue applies commands after commitment and admits an assignment only while its task is pending. A proposal ID identifies the winning claim. Task timestamps use replicated values, and JSON input is decoded into Date instances. Restoration rebuilds worker and status indexes. Completion and failure counters use the registered node and status labels.
 
 Run `bun run --cwd packages/nest/playground test -t "task|queue"` to race two workers, complete the task, restore the assignment and verify JSON date handling.
+
+## Playground games
+
+The game service checks membership and capacity during committed application. Join IDs distinguish concurrent attempts. Snapshots encode player maps as arrays and restore the active membership index, player dates and game dates. Archived games cannot remove a player's newer membership during cleanup.
+
+Run `bun run --cwd packages/nest/playground test -t "created game"`. Two players contend for one remaining slot. The test removes a player and restores both the game and its reverse lookup from a snapshot.

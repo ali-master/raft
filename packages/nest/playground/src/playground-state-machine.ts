@@ -15,6 +15,11 @@ import {
   type TaskOperation,
 } from "./scenarios/task-queue/task-queue.service";
 
+import {
+  GameServerService,
+  type GameOperation,
+} from "./scenarios/game-server/game-server.service";
+
 export class PlaygroundStateMachine implements StateMachine {
   constructor(private readonly modules: ModuleRef) {}
 
@@ -29,6 +34,10 @@ export class PlaygroundStateMachine implements StateMachine {
 
   private get queue() {
     return this.modules.get(TaskQueueService, { strict: false });
+  }
+
+  private get games() {
+    return this.modules.get(GameServerService, { strict: false });
   }
 
   async apply(command: unknown): Promise<void> {
@@ -65,6 +74,21 @@ export class PlaygroundStateMachine implements StateMachine {
         ].includes(String(command.type)))
     )
       this.queue.applyOperation(command as TaskOperation);
+    else if (
+      (command.type === "CREATE_GAME" && "game" in command) ||
+      ("gameId" in command &&
+        typeof command.gameId === "string" &&
+        [
+          "JOIN_GAME",
+          "LEAVE_GAME",
+          "START_GAME",
+          "UPDATE_PLAYER",
+          "UPDATE_WORLD",
+          "FINISH_GAME",
+          "DELETE_GAME",
+        ].includes(String(command.type)))
+    )
+      this.games.applyOperation(command as GameOperation);
   }
 
   async getSnapshotData(): Promise<Buffer> {
@@ -74,6 +98,7 @@ export class PlaygroundStateMachine implements StateMachine {
         cache: this.cache.snapshot(),
         locks: this.locks.snapshot(),
         tasks: this.queue.snapshot(),
+        games: this.games.snapshot(),
       }),
     );
   }
@@ -85,5 +110,6 @@ export class PlaygroundStateMachine implements StateMachine {
     this.cache.restore(snapshot.cache);
     this.locks.restore(snapshot.locks ?? []);
     this.queue.restore(snapshot.tasks ?? []);
+    this.games.restore(snapshot.games ?? []);
   }
 }
