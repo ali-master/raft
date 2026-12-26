@@ -874,11 +874,11 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("versions configuration documents by exact service and environment revision", async () => {
-    const route = `${baseUrl  }/configuration/versions-test`;
+    const route = `${baseUrl}/configuration/versions-test`;
     const publish = async (n: number, env: string) =>
       (
         await (
-          await fetch(`${route  }?environment=${  env}`, {
+          await fetch(`${route}?environment=${env}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ settings: { n } }),
@@ -886,22 +886,51 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
         ).json()
       ).revision;
     const first = await publish(1, "prod");
-      const other = await publish(2, "dev");
-      const last = await publish(3, "prod");
+    const other = await publish(2, "dev");
+    const last = await publish(3, "prod");
     expect(
-      await (await fetch(`${route  }/versions?environment=prod`)).json(),
+      await (await fetch(`${route}/versions?environment=prod`)).json(),
     ).toEqual([first, last]);
     expect(
-      await (
-        await fetch(`${route  }/versions/${  first  }?environment=prod`)
-      ).json(),
+      await (await fetch(`${route}/versions/${first}?environment=prod`)).json(),
     ).toEqual({ revision: first, settings: { n: 1 } });
     expect(
-      (await fetch(`${route  }/versions/${  other  }?environment=prod`)).status,
+      (await fetch(`${route}/versions/${other}?environment=prod`)).status,
     ).toBe(404);
-    expect(await (await fetch(`${route  }?environment=prod`)).json()).toEqual({
+    expect(await (await fetch(`${route}?environment=prod`)).json()).toEqual({
       revision: last,
       settings: { n: 3 },
     });
+  });
+
+  it("rolls configuration back by appending a new version", async () => {
+    const route = `${baseUrl  }/configuration/rollback-test`;
+    const publish = async (n: number) =>
+      (
+        await (
+          await fetch(route, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: { n } }),
+          })
+        ).json()
+      ).revision;
+    const first = await publish(7);
+      const second = await publish(8);
+    const target = `${route  }/rollback/${  first}`;
+    expect(
+      (await fetch(`${target  }?environment=other`, { method: "POST" })).status,
+    ).toBe(404);
+    const result = await (await fetch(target, { method: "POST" })).json();
+    expect(result.revision).toBeGreaterThan(second);
+    expect(await (await fetch(route)).json()).toEqual({
+      revision: result.revision,
+      settings: { n: 7 },
+    });
+    expect(await (await fetch(`${route  }/versions`)).json()).toEqual([
+      first,
+      second,
+      result.revision,
+    ]);
   });
 });

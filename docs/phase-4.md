@@ -137,3 +137,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 GET `/configuration/{service}/versions?environment=prod` for the chronological list of retained revisions. Insert `/{revision}` after `versions` for the exact document. A revision that belongs to another environment, service or key returns 404. The ordinary GET returns the last modification revision alongside the settings. Missing documents return null fields. A replica can lag the leader.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### Configuration rollback
+
+POST `/configuration/{service}/rollback/{revision}?environment=prod` on the leader. The selected settings must belong to this service and environment. The server republishes the document and returns its new revision. Both the original and the intervening versions stay available. This operation replaces the current document. Coordinate concurrent administrative writes.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.

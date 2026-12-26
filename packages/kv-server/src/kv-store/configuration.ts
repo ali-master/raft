@@ -56,6 +56,27 @@ export class ConfigurationController {
       data,
     );
   }
+  @Post("rollback/:revision")
+  @Environment()
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["revision", "applied"],
+      properties: {
+        revision: { type: "integer" },
+        applied: { type: "boolean" },
+      },
+    },
+  })
+  rollback(
+    @Param("service") service: string,
+    @Param("revision", ParseIntPipe) revision: number,
+    @Query("environment") environment?: string,
+  ) {
+    const { settings } = this.version(service, revision, environment);
+    return this.publish(service, { settings }, environment);
+  }
   @Get("versions")
   @Environment()
   @ApiResponse({ status: 200, type: [Number] })
