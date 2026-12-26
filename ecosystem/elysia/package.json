@@ -1,0 +1,28 @@
+{
+  "name": "@usex/raft-elysia",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --ignoreConfig --strict --skipLibCheck --module nodenext --target es2022 --types node --declaration --outDir dist index.ts",
+    "test": "node --test check.mjs"
+  },
+  "dependencies": {
+    "@usex/raft": "workspace:^"
+  },
+  "peerDependencies": {
+    "elysia": "^1.4.0"
+  },
+  "devDependencies": {
+    "elysia": "^1.4.34"
+  }
+}

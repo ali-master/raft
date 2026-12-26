@@ -82,3 +82,7 @@ Import `useRaftStatus` and call `const { connected, frame } = useRaftStatus("/ap
 Import `raft` from the package and chain `new Hono().use("/internal/*", raft(node)).get("/internal/id", c => c.text(c.get("raft").getNodeId()))`. Use the same typed node in handlers for reads or validated commands. Scope the middleware to trusted routes. The Hono 5 request check verifies that an unrelated route cannot see the binding.
 
 For all framework adapters the host starts a single node before serving requests, owns authentication and input validation, and stops the node after draining HTTP. They add no administrative routes or automatic retries. Avoid registering another binding named raft.
+
+## @usex/raft-elysia
+
+Use `new Elysia().use(raft(node)).get("/internal/id", ({ raft }) => raft.getNodeId())` with the package's named raft export. Install the plugin before defining handlers that need the binding. The package check exercises the request handler and verifies that the node retains object identity.
