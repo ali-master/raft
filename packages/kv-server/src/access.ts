@@ -15,6 +15,7 @@ import { NamespaceController } from "./kv-store/spaces";
 import { RegistryController } from "./kv-store/registry";
 import { RaftController } from "./raft/raft.controller";
 
+import { oidcVerifier } from "./oidc";
 import { isRole, ApiKeys } from "./api-keys";
 import type { Role } from "./api-keys";
 interface Principal {
@@ -45,12 +46,15 @@ export function allowed(role: Role, controller: Function, method: string) {
 export class AccessGuard implements CanActivate {
   private readonly grants: Grant[] = [];
   private readonly keys?: ApiKeys;
+  private readonly verify?: ReturnType<typeof oidcVerifier>;
   private readonly enabled: boolean;
   constructor(config: ConfigService) {
     const raw = config.get<string>("KV_HTTP_GRANTS");
     const dir = config.get<string>("KV_API_KEY_DIR");
     if (dir !== undefined) this.keys = new ApiKeys(dir);
-    this.enabled = raw !== undefined || !!this.keys;
+    const oidc = config.get<string>("KV_OIDC");
+    if (oidc !== undefined) this.verify = oidcVerifier(oidc);
+    this.enabled = raw !== undefined || !!this.keys || !!this.verify;
     if (raw === undefined) return;
     let items;
     try {
@@ -88,14 +92,15 @@ export class AccessGuard implements CanActivate {
       method: string;
       principal?: Principal;
     }>();
-    const token = /^Bearer (\S{32,512})$/i.exec(
+    const token = /^Bearer (\S{32,8192})$/i.exec(
       request.headers.authorization ?? "",
     )?.[1];
     if (!token) throw new UnauthorizedException();
     const digest = createHash("sha256").update(token).digest();
     const grant =
       this.grants.find((g) => timingSafeEqual(g.digest, digest)) ??
-      (await this.keys?.authenticate(token));
+      (await this.keys?.authenticate(token)) ??
+      (await this.verify?.(token));
     if (!grant) throw new UnauthorizedException();
     if (!allowed(grant.role, controller, request.method))
       throw new ForbiddenException();

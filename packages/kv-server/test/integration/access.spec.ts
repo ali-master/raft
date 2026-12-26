@@ -6,6 +6,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { vi, it, expect } from "vitest";
 import { Test } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
+import { SignJWT, generateKeyPair, exportJWK } from "jose";
 import { APP_GUARD } from "@nestjs/core";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -99,13 +100,13 @@ it("issues, lists, expires and revokes keys without restarting the HTTP server",
         await app.inject({
           method: "GET",
           url: "/kv/x",
-          headers: { authorization: `Bearer ${  key}` },
+          headers: { authorization: `Bearer ${key}` },
         })
       ).statusCode;
     const key = await keys.issue("operator", "reader", 30);
     expect(await get(key.token)).toBe(200);
-    expect(await get(`${key.token.slice(0, -2)  }!!`)).toBe(401);
-    expect(await readFile(join(dir, `${key.id  }.json`), "utf8")).not.toContain(
+    expect(await get(`${key.token.slice(0, -2)}!!`)).toBe(401);
+    expect(await readFile(join(dir, `${key.id}.json`), "utf8")).not.toContain(
       key.token,
     );
     expect(await keys.list()).toEqual([
@@ -128,5 +129,65 @@ it("issues, lists, expires and revokes keys without restarting the HTTP server",
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("checks signed access tokens, issuer, audience, role, expiry and subject", async () => {
+  const issuer = "https://issuer.example/realms/ops";
+  const { privateKey, publicKey } = await generateKeyPair("ES256");
+  const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "current" }] };
+  const app = await start({
+    KV_OIDC: JSON.stringify({ issuer, audience: "raft", jwks }),
+  });
+  try {
+    const status = async (
+      overrides: Record<string, unknown>,
+      key = privateKey,
+    ) => {
+      const jwt = await new SignJWT({
+        iss: issuer,
+        aud: "raft",
+        sub: "user",
+        raft_role: "reader",
+        exp: Math.floor(Date.now() / 1000) + 60,
+        ...overrides,
+      })
+        .setProtectedHeader({ kid: "current", alg: "ES256" })
+        .sign(key);
+      return (
+        await app.inject({
+          method: "GET",
+          url: "/kv/x",
+          headers: { authorization: `Bearer ${  jwt}` },
+        })
+      ).statusCode;
+    };
+    expect(await status({})).toBe(200);
+    for (const claims of [
+      { iss: "wrong" },
+      { aud: "wrong" },
+      { sub: "" },
+      { exp: 1 },
+      { raft_role: "peer" },
+      { raft_role: "unknown" },
+    ])
+      expect(await status(claims)).toBe(401);
+    expect(await status({}, (await generateKeyPair("ES256")).privateKey)).toBe(
+      401,
+    );
+    expect(
+      () =>
+        new AccessGuard(
+          config({
+            KV_OIDC: JSON.stringify({
+              issuer,
+              audience: "raft",
+              jwksUri: "http://issuer.example",
+            }),
+          }),
+        ),
+    ).toThrow();
+  } finally {
+    await app.close();
   }
 });

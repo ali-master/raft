@@ -68,6 +68,11 @@
     "test:unit": "bun run test run --exclude \"**/integration/**\" --exclude \"**/integration.spec.ts\""
   },
   "dependencies": {
+    "@fastify/compress": "^9.3.0",
+    "@fastify/cors": "^11.3.1",
+    "@fastify/helmet": "^13.2.0",
+    "@fastify/rate-limit": "^11.2.1",
+    "@fastify/static": "^10.1.8",
     "@nestjs/common": "^12.3.2",
     "@nestjs/config": "^12.0.1",
     "@nestjs/core": "^12.3.2",
@@ -82,14 +87,10 @@
     "crypto-js": "^4.2.0",
     "eventemitter3": "^5.0.4",
     "fastify": "^5.12.7",
+    "ioredis": "^6.0.0",
+    "jose": "6.2.12",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2",
-    "@fastify/compress": "^9.3.0",
-    "@fastify/cors": "^11.3.1",
-    "@fastify/helmet": "^13.2.0",
-    "@fastify/rate-limit": "^11.2.1",
-    "@fastify/static": "^10.1.8",
-    "ioredis": "^6.0.0"
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.11",

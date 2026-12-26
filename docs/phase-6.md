@@ -53,3 +53,19 @@ bun packages/kv-server/scripts/keys.ts revoke "$KEY_ID"
 ```
 
 Issue prints the secret once. Capture stdout privately and send the token in the Bearer header. Never log the result. List omits secrets and digests. Lifetime is 1–31536000 seconds. To rotate, issue a replacement, update clients and revoke the old ID. Replicate changes across all serving instances. Revoking affects subsequent requests. Disconnect existing SSE sessions separately. The access integration suite checks digest-only storage, invalid tokens, expiration, path validation and immediate revocation. An isolated CLI smoke run also exercised all three operations.
+
+## JWT access tokens
+
+Set `KV_OIDC` to JSON with an exact issuer, dedicated API audience and trusted JWKS endpoint.
+
+```json
+{
+  "issuer": "https://id.example/realms/operations",
+  "audience": "raft-api",
+  "jwksUri": "https://id.example/realms/operations/protocol/openid-connect/certs"
+}
+```
+
+Configure the issuer to include a server-controlled string claim `raft_role` in access tokens. Allowed values are reader, writer and admin. Reserve the API audience for access tokens. The guard checks the signature with jose, accepts RS256 and ES256, requires exp and a nonempty sub and enforces issuer and audience. Send the token as a Bearer credential. Verification failures return 401. Role restrictions still return 403. Static grants and API keys can coexist with JWT.
+
+Use either an HTTPS JWKS URI or a local public `jwks` object containing a keys array. Configure these from trusted deployment settings. The application does not implement a browser login flow. The access suite signs ES256 tokens locally and tests mismatched keys, subject, role, issuer, expiration, audience and insecure endpoint configuration. Live identity provider integration remains unverified.
