@@ -279,10 +279,10 @@ The application hash name is `kv:` + `JSON.stringify([clusterId, nodeId])` + `:d
 | HTTP `429`                                                     | Default rate limit is 600 requests per minute per rate-limit client identity. Back off.                                                                                                   |
 | GET returns JSON `null`                                        | Key absent; this is `200`, not `404`.                                                                                                                                                     |
 | SDK says `expected never, received object`                     | Regenerate the SDK against this server to update the POST schema.                                                                                                                       |
-| Readiness is failing but liveness is OK                        | Readiness performs a write and consensus check; process reachability alone is not readiness.                                                                                              |
+| Readiness is failing but liveness is OK                        | Check Redis connectivity and the reported dependency status.                                                                                              |
 | Data missing after an upgrade | Verify cluster and node IDs, Redis DB and migration from the unscoped layout. |
 
-Development commands from this package: `bun run build`, `bun run test:unit`, `bun run test:types`, `bun run lint`. Integration/HTTP contract tests use Docker (`bun run test run`) and retain known failures documented in the [audit](../../docs/raft-spec-audit.md). This README documents current behavior; it does not mark those defects as repaired.
+Development commands from this package: `bun run build`, `bun run test:unit`, `bun run test:types`, `bun run lint`. Integration/HTTP contract tests use Docker (`bun run test run`). See the [regression guide](../../docs/phase-0.md).
 
 ## License
 

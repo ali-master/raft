@@ -2,6 +2,22 @@
 
 The [audit](raft-spec-audit.md) describes the original failures. The sections below document changes and regression checks. Run commands from the workspace root with Bun and Docker available. The integration suite uses disposable Redis instances.
 
+## Verification and limits
+
+Run these commands from the workspace root with Bun and Docker. Build the core before loading its consumers. The SDK integration suite generates a temporary client from the running local server without modifying its published package.
+
+| Command | Phase 0 result |
+| --- | --- |
+| `bun run build` | Workspace build passed. The SDK build is conditional on local generation. |
+| `bun run test:types` and `bun run lint` | Passed for all configured packages |
+| `bun run --cwd packages/raft test run` | 242 tests |
+| `bun run --cwd packages/nest test run` | 64 tests |
+| `bun run --cwd packages/nest/playground test` | 31 tests |
+| `bun run --cwd packages/kv-server test run` | 38 tests |
+| `bun run --cwd packages/raft/playground test` | 22 tests |
+
+The tests exercise local processes, disposable Redis, isolated directories and injected failures. They do not simulate physical power loss or independent production hosts. Back up Redis and per-node files together. Rehearse restore with a copy and retain old binaries and data during upgrade. Legacy KV data requires [explicit migration](../packages/kv-server/README.md#redis-prefix-migration). Older binaries cannot load new snapshot headers.
+
 ## R1 — Persistent Redis keys
 
 Raft writes term, vote, commit progress and log entries with Redis SET, without an expiration. The legacy redis.ttl option has no effect on these writes. Discovery and response keys retain their independent lifetimes.

@@ -7,7 +7,7 @@
 
 Use this package when your application needs several nodes to agree on an ordered sequence of commands. The leader appends commands; each member applies committed commands to its own state machine. Redis provides transport, discovery, and log/state storage. Local files provide WAL and snapshot storage.
 
-**Development status:** normal-path examples work, but persistence, concurrent membership changes, and snapshot recovery have known correctness failures. Use disposable data while evaluating this version. It is not yet verified for authoritative production data. The limitations relevant to each API are described below; the [audit](../../docs/raft-spec-audit.md) contains the regression results.
+**Development status.** Use disposable data for evaluation. See [Phase 0](../../docs/phase-0.md) for regression checks and storage upgrade guidance. Physical power loss and production deployment remain unverified.
 
 ## Contents
 
@@ -169,7 +169,7 @@ type ApplicationState = StateMachine<SetCommand>;
 - An application must implement its own command IDs/deduplication if retrying a write could repeat a side effect. The library does not provide a persistent distributed job queue or exactly-once external execution.
 - Reads from your state machine are local reads. There is no public read-index/quorum-barrier API establishing linearizable reads.
 
-`await node.createSnapshot()` requests a snapshot. Snapshot errors can currently be logged and swallowed, so a resolved call is not sufficient proof that a usable snapshot exists. Snapshot/WAL recovery has additional known defects; test your application's restore path before relying on it.
+`await node.createSnapshot()` propagates storage and state-machine errors. Automatic snapshot failures are logged separately so that a committed write retains its outcome. Verify recovery with your application before deployment.
 
 ## Engine API
 
@@ -204,7 +204,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 
 `appendLog` is the write API; there is no `node.propose()`. A successful call does not mean every follower has already applied the entry. Wait for your state-machine result or applied positions when an operation needs that assurance. If a request times out, its outcome can be uncertain: it may still commit later. Do not blindly retry non-idempotent commands.
 
-To add a node, start that node with a compatible configuration, then call `leader.changeClusterConfiguration([...leader.getPeers(), "node-4"])`. To remove a member, pass the desired remaining member IDs. Transfer leadership first if you want to remove the current leader. Concurrent configuration changes and interrupted joint transitions have unresolved safety defects.
+To add a node, start that node with a compatible configuration, then call `leader.changeClusterConfiguration([...leader.getPeers(), "node-4"])`. To remove a member, pass the desired remaining member IDs. Transfer leadership first if you want to remove the current leader. A concurrent change is rejected. An elected leader resumes an unfinished joint transition after applying its current-term no-op.
 
 ### Inspection
 
@@ -247,7 +247,7 @@ Request and response fields:
 | `PreVoteResponse`         | Responder's `term`, boolean `voteGranted`                                                                  |
 | `AppendEntriesRequest`    | `term`, `leaderId`, `prevLogIndex`, `prevLogTerm`, `entries: LogEntry[]`, `leaderCommit`                   |
 | `AppendEntriesResponse`   | `term`, boolean `success`, `lastLogIndex`                                                                  |
-| `InstallSnapshotRequest`  | `term`, `leaderId`, `lastIncludedIndex`, `lastIncludedTerm`, byte `offset`, `data: Buffer`, boolean `done` |
+| `InstallSnapshotRequest`  | `term`, `leaderId`, `lastIncludedIndex`, `lastIncludedTerm`, optional `configuration`, byte `offset`, `data: Buffer`, boolean `done` |
 | `InstallSnapshotResponse` | `term`                                                                                                     |
 | `TimeoutNowRequest`       | `term`, `leaderId`                                                                                         |
 
@@ -255,7 +255,7 @@ Terms and indices are numbers; IDs are strings. `LogEntry<TCommand>` contains `t
 
 `RaftCommandType` values are `APPLICATION`, `CHANGE_CONFIG`, and `NO_OP`. `MessageType` identifies transport envelopes: `vote_request`, `vote_response`, `pre_vote_request`, `pre_vote_response`, `append_entries`, `append_entries_response`, `install_snapshot`, `install_snapshot_response`, and `timeout_now_request`. Their enum member names are uppercase versions of those strings.
 
-Do not expose protocol handlers as unauthenticated application endpoints. The current snapshot path expects a complete snapshot buffer; chunk assembly is not implemented.
+Do not expose protocol handlers as unauthenticated application endpoints. InstallSnapshot accepts contiguous chunks with a stable identity. The built-in sender currently transmits a single chunk.
 
 ## Configuration reference
 
@@ -444,7 +444,7 @@ All exported Raft error classes derive from `RaftException`: `RaftConfigurationE
 | Permission error under `/var/lib/raft`        | Set `persistence.dataDir` to your application's writable per-node directory.                                                    |
 | A stopped node still says `leader`            | Combine role with `isRunning()`; role alone is not liveness.                                                                    |
 
-From this package, run `bun run test:unit`, `bun run test:types`, and `bun run lint`. `bun run test run` includes Redis integration tests and requires Docker; known adversarial failures remain in that suite. The [Observatory guide](./playground/README.md) explains interactive experiments and their HTTP/SSE API.
+From this package, run `bun run test:unit`, `bun run test:types`, and `bun run lint`. `bun run test run` includes Redis integration tests and requires Docker. The [Observatory guide](./playground/README.md) explains interactive experiments and their HTTP/SSE API.
 
 ## License
 

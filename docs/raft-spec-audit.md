@@ -1,5 +1,7 @@
 # Raft and workspace audit — October 19, 2026
 
+> Historical baseline. See [Phase 0](phase-0.md) for subsequent corrections, reproduction commands and remaining verification limits. Expected failures below refer to the audited revision.
+
 **Verdict: the current implementation cannot be described as Raft-conformant or safe for authoritative production data.** Reproducible failures affect persistent term/vote recovery, log matching, membership, snapshots, application data and the SDK contract. The normal-path tests passing does not establish these properties.
 
 This change is an audit deliverable: executable failing regressions, activation of previously skipped tests, a test command for the Nest playground, and this report. It does **not** repair the protocol or application defects listed below. Existing source changes from the preceding Bun/playground work were preserved.

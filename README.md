@@ -14,7 +14,7 @@
 
 Raft brings together a consensus engine, a NestJS integration, a key-value server, and tools for watching a cluster work. Explore leader election, replicated logs, snapshots, membership changes, and failure recovery through executable scenarios and a live dashboard.
 
-**Status:** this workspace is under active development. The [Raft and package audit](./docs/raft-spec-audit.md) documents unresolved consensus, persistence, application-data, and API-contract failures. Passing demonstration scenarios do not establish Raft conformance or production safety. APIs may change before 1.0.
+**Development status.** Start with [Phase 0 fixes, tests and upgrade notes](./docs/phase-0.md). The [original audit](./docs/raft-spec-audit.md) documents the baseline. The regression results do not prove protocol conformance or power-loss durability.
 
 ## Watch the Observatory
 
@@ -70,7 +70,7 @@ Follow the [core package guide](./packages/raft/README.md) to configure a node a
 
 The core contains leader election and pre-vote, log replication, membership changes, leadership transfer, snapshots, Redis-backed state, a write-ahead log, circuit breakers, structured events, and metrics. Weighted voting and adaptive timing extend the implementation and have separate constraints; they are not features of the base Raft protocol.
 
-The [audit](./docs/raft-spec-audit.md) distinguishes implemented code, passing checks, and remaining correctness defects. For legacy Redis data, follow the [prefix migration notes](./packages/kv-server/README.md#redis-prefix-migration) before changing storage configuration.
+Use a separate data directory for each node. For legacy Redis data, follow the [prefix migration notes](./packages/kv-server/README.md#redis-prefix-migration) before changing storage configuration.
 
 ## Development
 
@@ -102,7 +102,7 @@ The SDK needs generation before its build produces a client; its standalone test
 | Installation and toolchain    | [Installation](./docs/installation.md) · [Bun migration](./docs/bun-migration.md)                                                                                                  |
 | Engine and state machines     | [Architecture](./docs/architecture.md) · [Interfaces](./docs/interfaces-guide.md) · [Configuration](./docs/configuration.md)                                                       |
 | Executable examples           | [Raft playground](./packages/raft/playground/README.md) · [NestJS playground](./packages/nest/playground/README.md)                                                                |
-| Validation and known failures | [Raft spec audit](./docs/raft-spec-audit.md) · [Playground validation](./docs/raft-playground-validation.md) · [Command center validation](./docs/dashboard-command-validation.md) |
+| Validation and baseline | [Raft spec audit](./docs/raft-spec-audit.md) · [Playground validation](./docs/raft-playground-validation.md) · [Command center validation](./docs/dashboard-command-validation.md) |
 | Operations                    | [Monitoring](./docs/monitoring.md) · [Deployment](./docs/deployment.md) · [Troubleshooting](./docs/troubleshooting.md)                                                             |
 | Visual identity               | [Logo, social preview, and usage](./assets/BRAND_ASSETS.md)                                                                                                                        |
 
