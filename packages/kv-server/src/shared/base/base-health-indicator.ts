@@ -12,7 +12,8 @@ export abstract class BaseHealthIndicator {
     const indicator = this.healthIndicatorService.check(key);
     try {
       const result = await healthCheckFn();
-      const isHealthy = Boolean(result);
+      const isHealthy =
+        typeof result === "boolean" ? result : result?.isHealthy === true;
       const healthData = getHealthData ? getHealthData(result) : {};
 
       const data = {

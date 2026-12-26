@@ -111,3 +111,7 @@ The node checks configured and recovered membership, candidate and leader IDs on
 ### KV bootstrap
 
 Set `RAFT_VOTERS=db-0,db-1,db-2` identically on all replicas with a unique matching `RAFT_NODE_ID`. This sets the bootstrap voter list and a fixed admission allowlist. It requires unique nonempty IDs and local membership. Omit the variable to retain discovery. Changing environment variables is not a membership migration. Use the core membership workflow to change voters. Run `bun run --cwd packages/kv-server test run test/unit/redis-config.spec.ts` for identity validation.
+
+### Readiness
+
+Use `/health/liveness` for process checks and `/health/readiness` for Raft and storage. A running leader or a follower with a recognized current-term leader can pass the Raft check. A candidate or a stopped node cannot. Readiness does not certify fresh quorum contact or identify a write target. Send writes to the leader. The KV health indicator test covers both boolean and structured results, followers with and without a leader, candidates and leaders.

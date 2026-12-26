@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { HealthIndicatorResult } from "@nestjs/terminus";
 import { RaftService } from "../../raft/raft.service";
-import { RaftState } from "@usex/raft";
 import { BaseHealthIndicator } from "../../shared";
 
 @Injectable()
@@ -19,7 +18,7 @@ export class RaftHealthIndicator extends BaseHealthIndicator {
         const isLeader = this.raftService.isLeader();
         const metrics = this.raftService.getMetrics();
 
-        const isHealthy = state !== RaftState.FOLLOWER || isLeader;
+        const isHealthy = this.raftService.hasLeader();
 
         return {
           isHealthy,
