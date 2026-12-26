@@ -1,4 +1,5 @@
 import {
+  Query,
   Post,
   Param,
   Get,
@@ -6,10 +7,17 @@ import {
   Body,
   BadRequestException,
 } from "@nestjs/common";
-import { ApiTags, ApiResponse, ApiProperty } from "@nestjs/swagger";
+import { ApiTags, ApiResponse, ApiQuery, ApiProperty } from "@nestjs/swagger";
 import { IsObject } from "class-validator";
 import { spacePrefix, KVSpaces } from "./spaces";
 
+function environmentKey(name = "default") {
+  if (typeof name !== "string" || !/^[-\w]{1,80}$/.test(name))
+    throw new BadRequestException("Invalid environment");
+  return name;
+}
+const Environment = () =>
+  ApiQuery({ name: "environment", type: String, required: false });
 class SettingsBody {
   @IsObject()
   @ApiProperty({ type: "object", additionalProperties: true })
@@ -20,6 +28,7 @@ class SettingsBody {
 export class ConfigurationController {
   constructor(private readonly spaces: KVSpaces) {}
   @Post()
+  @Environment()
   @ApiResponse({
     status: 201,
     schema: {
@@ -31,13 +40,22 @@ export class ConfigurationController {
       },
     },
   })
-  async publish(@Param("service") service: string, @Body() body: SettingsBody) {
+  async publish(
+    @Param("service") service: string,
+    @Body() body: SettingsBody,
+    @Query("environment") environment?: string,
+  ) {
     const data = JSON.stringify(body.settings);
     if (Buffer.byteLength(data) > 65536)
       throw new BadRequestException("Settings exceed 64 KiB");
-    return this.spaces.change(spacePrefix("config", service), "default", data);
+    return this.spaces.change(
+      spacePrefix("config", service),
+      environmentKey(environment),
+      data,
+    );
   }
   @Get()
+  @Environment()
   @ApiResponse({
     status: 200,
     schema: {
@@ -52,10 +70,13 @@ export class ConfigurationController {
       },
     },
   })
-  async read(@Param("service") service: string) {
+  async read(
+    @Param("service") service: string,
+    @Query("environment") environment?: string,
+  ) {
     const { value } = await this.spaces.get(
       spacePrefix("config", service),
-      "default",
+      environmentKey(environment),
     );
     return { settings: value === null ? null : JSON.parse(value) };
   }

@@ -125,3 +125,9 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 POST `/configuration/{service}` with `{"settings":{"locale":"fa","workers":4}}` to replace the entire settings document through the leader. GET the same route for the current local settings, or null if unpublished. Service IDs follow namespace naming rules. Settings are JSON objects limited to 65536 UTF-8 bytes after serialization. The storage layer encrypts documents and separates them from public keys.
 
 These administrative routes do not inherit tenant authorization. Restrict them to trusted operators and services. Avoid storing secrets in configuration, since previous values remain in history. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` for document validation, reads, writes and client generation.
+
+### Environment isolation
+
+Add `?environment=stage` or `?environment=prod` to configuration requests. The default is `default`. Environment identifiers are case-sensitive and allow 1 to 80 ASCII letters, digits, underscores or hyphens. Identical service names in different environments have independent values. The boundaries are logical. Use access controls around the HTTP service to restrict each environment.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.

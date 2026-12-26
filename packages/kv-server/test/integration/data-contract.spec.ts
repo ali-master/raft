@@ -833,7 +833,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("stores dynamic configuration documents outside public key space", async () => {
-    const route = `${baseUrl  }/configuration/catalog`;
+    const route = `${baseUrl}/configuration/catalog`;
     const post = (settings: unknown) =>
       fetch(route, {
         method: "POST",
@@ -853,5 +853,23 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(
       (await kv.listKeys()).some((key) => key.includes("config:catalog")),
     ).toBe(false);
+  });
+
+  it("isolates configuration environments and rejects invalid environment names", async () => {
+    const route = `${baseUrl  }/configuration/env-test?environment=`;
+    const write = (env: string) =>
+      fetch(route + env, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { env } }),
+      });
+    expect((await write("prod")).status).toBe(201);
+    expect((await write("stage")).status).toBe(201);
+    expect((await write("prod:stage")).status).toBe(400);
+    for (const env of ["prod", "stage"])
+      expect((await (await fetch(route + env)).json()).settings).toEqual({
+        env,
+      });
+    expect((await (await fetch(`${route  }default`)).json()).settings).toBeNull();
   });
 });
