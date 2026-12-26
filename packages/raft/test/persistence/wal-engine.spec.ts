@@ -294,6 +294,34 @@ describe("wALEngine", () => {
     });
   });
 
+  it("persists concurrent acknowledgements in order across segment rotation", async () => {
+    const options = { ...walOptions, syncInterval: 0, maxSegmentSize: 300 };
+    const writer = new WALEngine(options, logger);
+    await writer.initialize();
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        writer.appendMetadata({ term: i + 1, votedFor: "n", commitIndex: 0 }),
+      ),
+    );
+    const reader = new WALEngine(options, logger);
+    await reader.initialize();
+    expect((await reader.readEntries(0)).map((item) => item.sequence)).toEqual(
+      Array.from({ length: 10 }, (_, i) => i + 1),
+    );
+    await reader.close();
+    await writer.close();
+  });
+
+  it("rejects subsequent writes after a failed flush", async () => {
+    const writer = new WALEngine({ ...walOptions, syncInterval: 0 }, logger);
+    await writer.initialize();
+    const meta = { term: 1, votedFor: null, commitIndex: 0 };
+    await fs.rm(testDataDir, { recursive: true });
+    await expect(writer.appendMetadata(meta)).rejects.toThrow();
+    await expect(writer.appendMetadata(meta)).rejects.toThrow();
+    await expect(writer.close()).rejects.toThrow();
+  });
+
   describe("checksum validation", () => {
     it("should validate checksums when enabled", async () => {
       const entry: LogEntry = {

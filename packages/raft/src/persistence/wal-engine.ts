@@ -23,6 +23,7 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
   private sequence = 0;
   private syncTimer: NodeJS.Timeout | null = null;
   private readonly pendingWrites: WALEntry[] = [];
+  private flushTask: Promise<void> = Promise.resolve();
   private readonly inMemoryEntries: WALEntry[] = [];
 
   constructor(options: WALOptions, logger: RaftLogger) {
@@ -188,17 +189,23 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     this.emit("compaction", { segments: removed });
   }
 
-  public async sync(): Promise<void> {
-    if (this.pendingWrites.length === 0) {
-      return;
-    }
-
-    const entriesToWrite = [...this.pendingWrites];
-    this.pendingWrites.length = 0;
-
-    for (const entry of entriesToWrite) {
-      await this.persistEntry(entry);
-    }
+  public sync(): Promise<void> {
+    if (!this.pendingWrites.length) return this.flushTask;
+    // Keep an ambiguous disk failure terminal until the engine is reopened.
+    this.flushTask = this.flushTask.then(async () => {
+      while (this.pendingWrites.length) {
+        const entry = this.pendingWrites[0]!;
+        if (
+          !this.activeSegment ||
+          this.activeSegment.size >= this.options.maxSegmentSize
+        ) {
+          await this.rotateSegment(entry.sequence);
+        }
+        await this.persistEntry(entry);
+        this.pendingWrites.shift();
+      }
+    });
+    return this.flushTask;
   }
 
   public async close(): Promise<void> {
@@ -271,24 +278,9 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
   }
 
   private async writeEntry(entry: WALEntry): Promise<void> {
-    if (!this.activeSegment) {
-      await this.rotateSegment();
-    }
-
     this.pendingWrites.push(entry);
-    // Also store in memory for immediate reading
     this.inMemoryEntries.push(entry);
-
-    if (this.options.syncInterval === 0) {
-      await this.sync();
-    }
-
-    // Force rotation for small maxSegmentSize after every 3 entries
-    if (this.options.maxSegmentSize <= 100 && entry.sequence % 4 === 0) {
-      await this.rotateSegment();
-    } else if (await this.shouldRotate()) {
-      await this.rotateSegment();
-    }
+    if (this.options.syncInterval === 0) await this.sync();
   }
 
   private async persistEntry(entry: WALEntry): Promise<void> {
@@ -306,8 +298,13 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
 
     const data = `${JSON.stringify(serializedEntry)}\n`;
 
-    // Use appendFile for simpler, more reliable writes
-    await fs.appendFile(segmentPath, data, "utf-8");
+    const file = await fs.open(segmentPath, "a");
+    try {
+      await file.writeFile(data);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
 
     this.activeSegment.endSequence = entry.sequence;
     this.activeSegment.size += Buffer.byteLength(data, "utf-8");
@@ -316,7 +313,9 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     await this.updateSegmentMetadata(this.activeSegment);
   }
 
-  private async rotateSegment(): Promise<void> {
+  private async rotateSegment(
+    startSequence = this.sequence + 1,
+  ): Promise<void> {
     if (this.activeSegment) {
       this.activeSegment.status = WALSegmentStatus.SEALED;
       await this.updateSegmentMetadata(this.activeSegment);
@@ -324,8 +323,8 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
 
     const newSegment: WALSegment = {
       id: `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
-      startSequence: this.sequence === 0 ? 1 : this.sequence + 1,
-      endSequence: this.sequence, // Will be updated when entries are added
+      startSequence,
+      endSequence: startSequence - 1,
       size: 0,
       createdAt: new Date(),
       status: WALSegmentStatus.ACTIVE,
@@ -339,24 +338,6 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     await fs.writeFile(segmentPath, "");
 
     await this.writeSegmentMetadata(newSegment);
-  }
-
-  private async shouldRotate(): Promise<boolean> {
-    if (!this.activeSegment) {
-      return true;
-    }
-
-    // For very small segment sizes (testing), rotate after 3 entries
-    if (this.options.maxSegmentSize <= 100) {
-      // Count entries in current segment based on sequence numbers
-      const entriesCount = Math.max(
-        0,
-        this.activeSegment.endSequence - this.activeSegment.startSequence + 1,
-      );
-      return entriesCount >= 3;
-    }
-
-    return this.activeSegment.size >= this.options.maxSegmentSize;
   }
 
   private async readSegment(segment: WALSegment): Promise<WALEntry[]> {
@@ -415,7 +396,15 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
 
   private async writeSegmentMetadata(segment: WALSegment): Promise<void> {
     const metadataPath = this.getMetadataPath(segment.id);
-    await fs.writeFile(metadataPath, JSON.stringify(segment, null, 2));
+    const temporary = `${metadataPath}.tmp`;
+    const file = await fs.open(temporary, "w");
+    try {
+      await file.writeFile(JSON.stringify(segment));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await fs.rename(temporary, metadataPath);
   }
 
   private async updateSegmentMetadata(segment: WALSegment): Promise<void> {

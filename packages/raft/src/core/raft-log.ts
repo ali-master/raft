@@ -348,7 +348,7 @@ export class RaftLog<TCommand = unknown> {
       dataDir: this.config.persistence.dataDir,
       maxSegmentSize: 10 * 1024 * 1024, // 10MB
       maxWalSize: this.config.persistence.walSizeLimit,
-      syncInterval: 100, // 100ms
+      syncInterval: 0, // Acknowledgements must wait for the local WAL.
       compressionEnabled: false,
       checksumEnabled: true,
     };

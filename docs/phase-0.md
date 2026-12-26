@@ -63,3 +63,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 Startup and compaction reject unreadable segments, missing or inconsistent metadata, malformed records, byte-count mismatches and invalid checksums when checksums are enabled. Preserve the affected data directory for diagnosis. If the file and sidecar cannot be restored as a consistent pair, rebuild from a verified peer or backup. A crash between writes may leave an inconsistent pair and require recovery.
 
 Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts`. The tests reopen a modified file, malformed JSON, a truncated segment and a segment with a missing metadata file.
+
+## Write acknowledgement and failure handling
+
+RaftLog uses immediate WAL flushes. A single queue orders record writes, file synchronization, metadata replacement and segment rotation. The queue advances only after the record and its metadata are written. After an ambiguous I/O failure, subsequent flushes on that instance reject. Stop the node and inspect its files before reopening. Direct WALEngine consumers can still select a buffered interval and explicitly await sync or close.
+
+Run `bun run --cwd packages/raft test run test/persistence/ test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts`. Tests include ten concurrent writes read back before closing the writer and simulated loss of the backing directory. File synchronization can increase write latency. These tests do not establish power-loss safety for directory entries, Redis or the underlying device.
