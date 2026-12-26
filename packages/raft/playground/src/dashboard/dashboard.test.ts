@@ -436,3 +436,14 @@ test("slow disk delays application persistence and preserves the payload", async
   expect(performance.now()-started).toBeGreaterThanOrEqual(140);
   expect(writes).toEqual(["APPLICATION"]);
 });
+
+test("Redis outage auto-recovers and leaves shutdown available",()=>{
+  let now=0;
+  const faults=new PlaygroundFaults(()=>now);
+  faults.inject("redis");
+  expect(faults.rejectRedis("lpush")).toBe(true);
+  expect(faults.rejectRedis("set")).toBe(true);
+  expect(faults.rejectRedis("quit")).toBe(false);
+  now=10000;
+  expect(faults.rejectRedis("get")).toBe(false);
+});

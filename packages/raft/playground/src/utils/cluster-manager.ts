@@ -206,6 +206,17 @@ export class ClusterManager {
       };
       this.faults.wrapWal(walEngine);
     }
+    if (this.dashboard?.controls) {
+      const { storage } = node as unknown as { storage: Redis };
+      const sendCommand = storage.sendCommand.bind(storage);
+      storage.sendCommand = (command, stream) => {
+        if (this.faults.rejectRedis(command.name)) {
+          command.reject(new Error("Simulated Redis outage"));
+          return command.promise;
+        }
+        return sendCommand(command, stream);
+      };
+    }
     const send = network.sendMessage.bind(network);
     network.sendMessage = async (target, type, payload) => {
       if (this.blockedLinks.has(`${nodeId}->${target}`)) {
@@ -555,6 +566,7 @@ export class ClusterManager {
   }
 
   async cleanup(): Promise<void> {
+    this.faults.clear();
     this.logger.info("Cleaning up cluster");
 
     // Step 1: Stop all nodes immediately - this cancels pending network
@@ -647,7 +659,6 @@ export class ClusterManager {
     // Step 5: Clear internal state
     if (this.nodes.size) await this.dashboard?.complete();
     this.nodes.clear();
-    this.faults.clear();
     this.blockedLinks.clear();
     this.logger.success("Cluster cleanup completed");
   }

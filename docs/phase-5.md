@@ -52,3 +52,7 @@ Select **Slow disk** then append an entry or a burst. Each application entry wai
 ### Corrupt snapshot copy
 
 Create a snapshot from the Experiment menu after committing a write, then choose **Corrupt snapshot copy**. This reads the leader's latest snapshot with `await node.readSnapshot()`, checks the original using `verifySnapshot(bytes, index, term)`, flips one bit in memory and checks again. A successful drill produces a corruption detection event. The API returns null before the first snapshot. Treat the returned bytes as sensitive. The verifier rejects unchecksummed legacy files. No bytes are returned via HTTP. Run the Docker command suite with `-t "corruption drill"` to check detection and preservation of the original.
+
+### Interrupt Redis
+
+Choose **Interrupt Redis** to reject new commands on the playground nodes' main Redis clients for ten seconds. These handle outbound messaging, persistence and discovery. Dedicated blocking listeners, commands already in flight and other processes remain untouched. Quit is allowed for cleanup. A failed mirrored write can subsequently commit, so reconcile before retrying. Unit tests check expiry and shutdown. The Docker suite's Redis outage test verifies a failed proposal and successful recovery.

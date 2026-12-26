@@ -320,3 +320,13 @@ test("corruption drill detects damage and preserves the leader snapshot", async 
   expect(dashboard.journal.history.some(event=>event.type==="corruption_detected")).toBe(true);
   expect(await leader.readSnapshot()).toEqual(original);
 });
+
+test("Redis outage blocks proposals and clears without restarting Redis",async()=>{
+  expect((await post({action:"redis"})).status).toBe(200);
+  try {
+    const response=await post({action:"write"});
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain("Simulated Redis outage");
+  } finally { manager.faults.clear(); }
+  expect((await post({action:"write"})).status).toBe(200);
+},15000);

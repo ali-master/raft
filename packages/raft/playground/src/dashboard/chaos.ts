@@ -1,4 +1,8 @@
 export const scenarios = {
+  redis: [
+    "Interrupt Redis",
+    "Fail commands on playground Redis clients for 10 seconds. Writes can have uncertain outcomes.",
+  ],
   corrupt: [
     "Corrupt snapshot copy",
     "Verify a bit flip on an in-memory copy of the leader snapshot. Create a snapshot first.",
@@ -42,7 +46,7 @@ export async function stopPair(
     if (result.status === "rejected") throw result.reason;
 }
 
-type Fault = "slow" | "full" | "loss" | "jitter";
+type Fault = "redis" | "slow" | "full" | "loss" | "jitter";
 
 export class PlaygroundFaults {
   private until = 0;
@@ -74,6 +78,9 @@ export class PlaygroundFaults {
         await Bun.sleep(150);
       return append(entry);
     };
+  }
+  rejectRedis(command: string) {
+    return this.active === "redis" && command !== "quit";
   }
   drop() {
     return this.active === "loss" && this.random() < 0.3;

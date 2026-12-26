@@ -515,6 +515,10 @@ export class PlaygroundDashboard {
         }
         throw new Error("Damaged snapshot copy passed validation");
       }
+      case "redis": {
+        this.manager.faults.inject("redis");
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;
