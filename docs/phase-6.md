@@ -115,3 +115,14 @@ Set `RAFT_VOTERS=db-0,db-1,db-2` identically on all replicas with a unique match
 ### Readiness
 
 Use `/health/liveness` for process checks and `/health/readiness` for Raft and storage. A running leader or a follower with a recognized current-term leader can pass the Raft check. A candidate or a stopped node cannot. Readiness does not certify fresh quorum contact or identify a write target. Send writes to the leader. The KV health indicator test covers both boolean and structured results, followers with and without a leader, candidates and leaders.
+
+## Kubernetes operator
+
+Build the KV Server with `docker build -f packages/kv-server/Dockerfile -t raft-kv:local .` from the workspace. In `ops/operator` run `bun install --frozen-lockfile`, `node --test controller.test.mjs` and `docker build -t raft-operator:local .`. Load both images into a disposable Kind cluster or substitute trusted registry digests in both manifests. Use a dedicated namespace with trusted administrators only. Permission to set the image effectively grants access to the workload secret and volumes. Restrict access to Redis and HTTP with network policies.
+
+1. Provide private Redis at `redis:6379`, a default storage class and a Secret named `orders-credentials` containing the stable `ENCRYPTION_KEY`, `KV_HTTP_GRANTS` JSON and optional `REDIS_PASSWORD`. An empty grants array locks out application requests while probes remain available.
+2. Run `kubectl apply -f crd.yaml`, wait for the CRD to become Established, then `kubectl apply -f operator.yaml -f example.yaml`. The namespaced controller polls every ten seconds. For a single local pass use `KUBECONFIG=/path/to/config RAFT_NAMESPACE=default node controller.mjs --once` instead of deploying it.
+3. Check `kubectl rollout status statefulset/orders --timeout=3m`, `kubectl get pvc` and `kubectl logs deployment/raft-operator`. Repeat reconciliation. Verify that changing replicas to 5 with a server dry run fails. Service links are disabled because Kubernetes would inject a URL into REDIS_PORT.
+4. Deleting the custom resource removes owned services and workloads. PVCs and Redis data survive. Never reuse names across independent histories. Back up before removal.
+
+Each cluster owns a headless Service and parallel-start StatefulSet with one 1 GiB volume per voter. Names must start with a letter and use up to 50 lowercase DNS label characters. Choose 3, 5 or 7 voters at creation. Reconciliation refuses foreign owners or changed membership. Secret content changes require a controlled restart. Keep one controller per namespace.

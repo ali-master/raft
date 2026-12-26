@@ -1,0 +1,41 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: raftclusters.raft.usex.dev
+spec:
+  scope: Namespaced
+  group: raft.usex.dev
+  names:
+    plural: raftclusters
+    singular: raftcluster
+    kind: RaftCluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [replicas, image, redisHost, secretName]
+              properties:
+                replicas:
+                  type: integer
+                  enum: [3, 5, 7]
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: Changing voting membership requires a separate migration
+                image:
+                  type: string
+                  minLength: 1
+                redisHost:
+                  type: string
+                  minLength: 1
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                secretName:
+                  type: string
+                  minLength: 1

@@ -1,0 +1,9 @@
+apiVersion: raft.usex.dev/v1alpha1
+kind: RaftCluster
+metadata:
+  name: orders
+spec:
+  replicas: 3
+  image: raft-kv:local
+  redisHost: redis
+  secretName: orders-credentials
