@@ -1,3 +1,7 @@
+import {
+  createServer as createTlsServer,
+  connect as connectTls,
+} from "node:tls";
 import { createServer, createConnection } from "node:net";
 import type { Socket, Server } from "node:net";
 import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
@@ -8,6 +12,12 @@ import type {
   RaftReply,
   RaftReceiver,
 } from "../types";
+
+export interface TcpTls {
+  ca: string | Buffer;
+  cert: string | Buffer;
+  key: string | Buffer;
+}
 
 export interface TcpEndpoint {
   host: string;
@@ -75,8 +85,11 @@ export class TcpTransport implements RaftTransport {
     private readonly endpoints: Record<string, TcpEndpoint>,
     private readonly maxFrameBytes = 16 * 1024 * 1024,
     private readonly codec: WireCodec = jsonCodec,
+    private readonly tls?: TcpTls,
   ) {
     if (
+      (tls !== undefined &&
+        (!tls?.ca?.length || !tls.cert?.length || !tls.key?.length)) ||
       !Object.hasOwn(endpoints, id) ||
       Object.values(endpoints).some(
         (address) =>
@@ -103,7 +116,7 @@ export class TcpTransport implements RaftTransport {
   }
   async start(receive: RaftReceiver) {
     if (this.server) throw new Error("TCP listener already started");
-    const server = createServer((socket) => {
+    const accept = (socket: Socket) => {
       void receiveFrame(this.track(socket), this.maxFrameBytes, this.codec)
         .then((raw) => {
           const request = parseRequest(raw);
@@ -118,7 +131,27 @@ export class TcpTransport implements RaftTransport {
           socket.end(encode(reply, this.maxFrameBytes, this.codec)),
         )
         .catch(() => socket.destroy());
-    });
+    };
+    const server = this.tls
+      ? createTlsServer(
+          {
+            ca: this.tls.ca,
+            key: this.tls.key,
+            cert: this.tls.cert,
+            requestCert: true,
+            rejectUnauthorized: true,
+            minVersion: "TLSv1.2",
+            handshakeTimeout: 5000,
+          },
+          (socket) => {
+            if (!socket.authorized) {
+              socket.destroy();
+              return;
+            }
+            accept(socket);
+          },
+        )
+      : createServer(accept);
     this.server = server;
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
@@ -137,7 +170,20 @@ export class TcpTransport implements RaftTransport {
     )
       throw new Error("Unknown or stopped TCP peer");
     const bytes = encode(message, this.maxFrameBytes, this.codec);
-    const socket = this.track(createConnection(this.endpoints[message.to]!));
+    const { host, port } = this.endpoints[message.to]!;
+    const socket = this.track(
+      this.tls
+        ? connectTls({
+            host,
+            port,
+            ca: this.tls.ca,
+            key: this.tls.key,
+            cert: this.tls.cert,
+            minVersion: "TLSv1.2",
+            rejectUnauthorized: true,
+          })
+        : createConnection({ host, port }),
+    );
     const abort = () => socket.destroy();
     signal.addEventListener("abort", abort, { once: true });
     try {

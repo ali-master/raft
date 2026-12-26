@@ -21,7 +21,11 @@ export {
   DeduplicatingStateMachine,
 } from "./core/deduplicating-state-machine";
 export { MultiRaft } from "./core/multi-raft";
-export { RaftNode, type ReadConsistency, verifySnapshot } from "./core/raft-node";
+export {
+  RaftNode,
+  type ReadConsistency,
+  verifySnapshot,
+} from "./core/raft-node";
 
 // Exceptions
 export {
@@ -41,7 +45,11 @@ export { discoverKubernetes } from "./network/discover-kubernetes";
 export { discoverSrv } from "./network/discover-srv";
 export { grpcSchema, GrpcTransport } from "./network/grpc-transport";
 export { type QuicSession, QuicTransport } from "./network/quic-transport";
-export { type TcpEndpoint, TcpTransport } from "./network/tcp-transport";
+export {
+  type TcpEndpoint,
+  type TcpTls,
+  TcpTransport,
+} from "./network/tcp-transport";
 export { ThrottledTransport } from "./network/throttled-transport";
 export { WebSocketTransport } from "./network/websocket-transport";
 
