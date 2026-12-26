@@ -44,6 +44,27 @@ describe("raftNetwork", () => {
     );
   });
 
+  it("bounds a stalled custom transport even when it ignores cancellation", async () => {
+    config.network.requestTimeout = 20;
+    config.transport = {
+      start: async () => {},
+      stop: async () => {},
+      request: () => new Promise(() => {}),
+    };
+    const request = {
+      term: 1,
+      candidateId: "a",
+      lastLogIndex: 0,
+      lastLogTerm: 0,
+    };
+    await expect(network.sendVoteRequest("b", request)).rejects.toThrow(
+      "timed out",
+    );
+    const pending = network.sendVoteRequest("b", request);
+    network.shutdown();
+    await expect(pending).rejects.toThrow("shut down");
+  });
+
   describe("circuit breaker initialization", () => {
     it("should initialize circuit breakers for all peers", () => {
       mockPeerDiscovery.getPeers.mockReturnValue(["peer1", "peer2"]);

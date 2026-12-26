@@ -10,6 +10,8 @@ import type {
   TimeoutNowRequest,
   StateMachine,
   RaftStorage,
+  RaftRequest,
+  RaftReply,
   RaftMetrics,
   RaftConfiguration,
   PreVoteResponse,
@@ -174,7 +176,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   // Redis message listener control
-  private redisListenerActive = false;
+  private listenerActive = false;
   private redisListener: Redis | undefined; // Separate Redis connection for blocking operations
 
   private initialized = false;
@@ -270,7 +272,16 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       redisOptions.password = config.redis.password;
     }
 
-    this.storage = sharedStorage ?? new Redis(redisOptions);
+    if (config.transport && !config.peers?.length)
+      throw new RaftValidationException(
+        "Custom transport requires explicit voters",
+      );
+    this.storage =
+      sharedStorage ??
+      new Redis({
+        ...redisOptions,
+        lazyConnect: !!(config.transport && config.storage),
+      });
 
     this.persistence = config.storage ?? this.storage;
     this.log = new RaftLog<TCommand>(
@@ -310,7 +321,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public async start(): Promise<void> {
-    if (this.redisListenerActive) return;
+    if (this.listenerActive) return;
     try {
       if (this.storage.status === "end") await this.storage.connect();
       // A restarted voter must outwait any promise made before its crash.
@@ -361,8 +372,24 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       this.lastLeaderId = undefined;
       this.initialized = true;
 
-      await this.peerDiscovery.start();
-      this.startRedisMessageListener();
+      if (this.config.transport) {
+        await this.config.transport.start(async (message) => {
+          if (
+            !this.isRunning() ||
+            message.clusterId !== this.config.clusterId ||
+            message.to !== this.config.nodeId ||
+            !message.from
+          )
+            throw new RaftValidationException(
+              "Unexpected transport destination or stopped node",
+            );
+          return this.dispatchRequest(message);
+        });
+        this.listenerActive = true;
+      } else {
+        await this.peerDiscovery.start();
+        this.startRedisMessageListener();
+      }
 
       // If activeConfiguration wasn't loaded from persisted state (e.g. fresh start),
       // initialize it based on discovered peers.
@@ -442,7 +469,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         const target =
           targetPeerId ??
           voters
-            .filter((id) => this.peerDiscovery.getPeerInfo(id))
+            .filter((id) => this.canContact(id))
             .sort(
               (a, b) =>
                 (this.matchIndex.get(b) ?? 0) - (this.matchIndex.get(a) ?? 0),
@@ -466,7 +493,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   public async stop(): Promise<void> {
     this.clearTimers();
-    this.redisListenerActive = false;
+    this.listenerActive = false;
     this.state = RaftState.FOLLOWER;
 
     // Shutdown network layer first - this cancels all pending brpop calls
@@ -490,12 +517,19 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
     }
 
+    if (this.config.transport) {
+      try {
+        await this.config.transport.stop();
+      } catch (error) {
+        this.logger.warn("Error stopping transport", { error });
+      }
+    }
     await this.messageLoop;
     await Promise.allSettled(this.replications.values());
     await this.stateMachineTask;
 
     try {
-      await this.peerDiscovery.stop();
+      if (!this.config.transport) await this.peerDiscovery.stop();
     } catch (error) {
       this.logger.warn("Error stopping peer discovery", { error });
     }
@@ -510,9 +544,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     try {
       // Clean up this node's message queue before closing Redis
       if (this.storage.status === "ready") {
-        await this.storage.del(
-          `raft:cluster:${this.config.clusterId}:queue:${this.config.nodeId}`,
-        );
+        if (!this.config.transport)
+          await this.storage.del(
+            `raft:cluster:${this.config.clusterId}:queue:${this.config.nodeId}`,
+          );
         if (!this.sharedStorage) {
           const ended = new Promise<void>((resolve) =>
             this.storage.once("end", resolve),
@@ -535,7 +570,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async appendLog(
     applicationCommandPayload: TCommand,
   ): Promise<boolean> {
-    if (this.state !== RaftState.LEADER || !this.redisListenerActive) {
+    if (this.state !== RaftState.LEADER || !this.listenerActive) {
       throw new RaftValidationException(
         "Only a running leader can append logs",
       );
@@ -600,7 +635,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public isRunning(): boolean {
-    return this.redisListenerActive;
+    return this.listenerActive;
   }
 
   public getLeaderId(): string | null {
@@ -693,10 +728,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       };
       await Promise.all(
         this.getPeers()
-          .filter(
-            (id) =>
-              id !== this.config.nodeId && this.peerDiscovery.getPeerInfo(id),
-          )
+          .filter((id) => id !== this.config.nodeId && this.canContact(id))
           .map(async (id) => {
             const reply = await this.network
               .sendAppendEntries(id, probe)
@@ -868,6 +900,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     return this.activeConfiguration.newPeers;
   }
 
+  private canContact(id: string): boolean {
+    return !!this.config.transport || !!this.peerDiscovery.getPeerInfo(id);
+  }
+
   public getPeerInfo(nodeId: string): PeerInfo | undefined {
     return this.peerDiscovery.getPeerInfo(nodeId);
   }
@@ -953,7 +989,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     });
 
     this.electionTimer = setTimeout(() => {
-      if (!this.redisListenerActive) return;
+      if (!this.listenerActive) return;
       // Check if we discovered any peers during grace period
       const discoveredPeers = this.peerDiscovery
         .getPeers()
@@ -1060,15 +1096,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private async startElection(triggeredByTimeoutNow = false): Promise<void> {
     if (this.draining || (this.electionInProgress && !triggeredByTimeoutNow))
       return;
-    while (this.electionInProgress && this.redisListenerActive)
+    while (this.electionInProgress && this.listenerActive)
       await new Promise((resolve) => setTimeout(resolve, 10));
-    if (!this.redisListenerActive || this.state === RaftState.LEADER) return;
+    if (!this.listenerActive || this.state === RaftState.LEADER) return;
     this.electionInProgress = true;
     try {
       await this.runElection(triggeredByTimeoutNow);
     } finally {
       this.electionInProgress = false;
-      if (this.redisListenerActive && this.getState() !== RaftState.LEADER)
+      if (this.listenerActive && this.getState() !== RaftState.LEADER)
         this.startElectionTimer();
     }
   }
@@ -1097,8 +1133,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (!this.getPeers().includes(this.config.nodeId)) return;
     const startingTerm = this.currentTerm;
     const peers = this.getPeers().filter(
-      (peer) =>
-        peer !== this.config.nodeId && this.peerDiscovery.getPeerInfo(peer),
+      (peer) => peer !== this.config.nodeId && this.canContact(peer),
     );
     if (!triggeredByTimeoutNow) {
       const request: PreVoteRequest = {
@@ -1126,7 +1161,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       if (!this.hasQuorum(votes)) return;
     }
     if (
-      !this.redisListenerActive ||
+      !this.listenerActive ||
       performance.now() < this.votesBlockedUntil ||
       this.currentTerm !== startingTerm ||
       this.state === RaftState.LEADER
@@ -1157,7 +1192,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       );
       if (higherTerm > this.currentTerm) await this.becomeFollower(higherTerm);
       if (
-        !this.redisListenerActive ||
+        !this.listenerActive ||
         this.getState() !== RaftState.CANDIDATE ||
         this.currentTerm !== electionTerm
       )
@@ -1168,7 +1203,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       if (this.hasQuorum(granted)) await this.becomeLeader();
       else await this.becomeFollower();
     } catch (error) {
-      if (this.redisListenerActive) {
+      if (this.listenerActive) {
         this.logger.error("Election failed", {
           error,
           nodeId: this.config.nodeId,
@@ -1189,8 +1224,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
     const votes = new Map<string, VoteResponse>();
     const peers = this.getPeers().filter(
-      (peer) =>
-        peer !== this.config.nodeId && this.peerDiscovery.getPeerInfo(peer),
+      (peer) => peer !== this.config.nodeId && this.canContact(peer),
     );
 
     const votePromises = peers.map(async (peerId) => {
@@ -1228,7 +1262,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async becomeLeader(): Promise<void> {
     // Don't become leader if the node is shutting down
-    if (!this.redisListenerActive) {
+    if (!this.listenerActive) {
       this.logger.debug("Skipping becomeLeader - node is shutting down", {
         nodeId: this.config.nodeId,
       });
@@ -1247,7 +1281,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     // Initialize leader state: per Raft spec, nextIndex is initialized to
     // leader's last log index + 1, and matchIndex to 0.
     const lastLogIndex = this.log.getLastIndex();
-    const peers = this.peerDiscovery.getPeers();
+    this.nextIndex.clear();
+    this.matchIndex.clear();
+    const peers = this.config.transport
+      ? [...this.getPeers(), ...this.getLearners()]
+      : this.peerDiscovery.getPeers();
     for (const peerId of peers) {
       this.nextIndex.set(peerId, lastLogIndex + 1);
       this.matchIndex.set(peerId, 0);
@@ -1355,7 +1393,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async sendHeartbeats(): Promise<void> {
-    if (this.state !== RaftState.LEADER || !this.redisListenerActive) {
+    if (this.state !== RaftState.LEADER || !this.listenerActive) {
       return;
     }
 
@@ -1367,7 +1405,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       return;
     }
     const peers = [...this.getPeers(), ...this.getLearners()].filter((peer) =>
-      this.peerDiscovery.getPeerInfo(peer),
+      this.canContact(peer),
     );
     const heartbeatPromises = peers.map(async (peerId) => {
       if (peerId === this.config.nodeId) return;
@@ -1418,9 +1456,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     await Promise.all(
       this.getPeers()
         .filter(
-          (peerId) =>
-            peerId !== this.config.nodeId &&
-            this.peerDiscovery.getPeerInfo(peerId),
+          (peerId) => peerId !== this.config.nodeId && this.canContact(peerId),
         )
         .map((peerId) => this.replicateLogToPeer(peerId)),
     );
@@ -2259,10 +2295,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const term = this.currentTerm;
     const index = this.log.getLastIndex();
     const configuration = this.activeConfiguration;
-    if (
-      !this.peerDiscovery.getPeerInfo(id) ||
-      (this.matchIndex.get(id) ?? 0) < index
-    )
+    if (!this.canContact(id) || (this.matchIndex.get(id) ?? 0) < index)
       throw new RaftValidationException("Learner has not caught up");
     const reply = await this.network.sendAppendEntries(id, {
       term,
@@ -2479,10 +2512,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           // We might need a slight delay or check for application if the next step depends on activeConfiguration being updated.
           // For now, resolving on commitIndex is the primary goal.
           resolve();
-        } else if (
-          !this.redisListenerActive ||
-          this.state !== RaftState.LEADER
-        ) {
+        } else if (!this.listenerActive || this.state !== RaftState.LEADER) {
           reject(
             new RaftException(
               "Lost leadership or changed state while waiting for log entry commitment.",
@@ -2528,7 +2558,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public async transferLeadership(targetPeerId: string): Promise<void> {
-    if (this.state !== RaftState.LEADER || !this.redisListenerActive) {
+    if (this.state !== RaftState.LEADER || !this.listenerActive) {
       throw new RaftValidationException(
         "Leadership transfer can only be initiated by the leader.",
       );
@@ -2558,7 +2588,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         (this.matchIndex.get(targetPeerId) ?? 0) < this.log.getLastIndex()
       ) {
         if (
-          !this.redisListenerActive ||
+          !this.listenerActive ||
           this.state !== RaftState.LEADER ||
           Date.now() >= catchupDeadline
         ) {
@@ -2582,7 +2612,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         leaderId: this.config.nodeId,
       });
       const electionDeadline = Date.now() + timeout;
-      while (Date.now() < electionDeadline && this.redisListenerActive) {
+      while (Date.now() < electionDeadline && this.listenerActive) {
         if (
           this.lastLeaderId === targetPeerId &&
           this.currentTerm > term &&
@@ -2740,7 +2770,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private startRedisMessageListener(): void {
     const queueKey = `raft:cluster:${this.config.clusterId}:queue:${this.config.nodeId}`;
-    this.redisListenerActive = true;
+    this.listenerActive = true;
 
     // Create a separate Redis connection for blocking operations
     this.redisListener = new Redis({
@@ -2779,7 +2809,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       queueKey,
     });
 
-    while (this.redisListenerActive && this.redisListener === listener) {
+    while (this.listenerActive && this.redisListener === listener) {
       try {
         // Block for messages with 1 second timeout using dedicated connection
         const result = await listener.brpop(queueKey, 1);
@@ -2799,7 +2829,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           await this.handleRedisMessage(message);
         }
       } catch (error) {
-        if (this.redisListenerActive) {
+        if (this.listenerActive) {
           this.logger.error("Error processing Redis messages", {
             error,
             nodeId: this.config.nodeId,
@@ -2819,9 +2849,30 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.redisListener === listener) this.redisListener = undefined;
   }
 
+  private async dispatchRequest(message: RaftRequest): Promise<RaftReply> {
+    const { type, payload } = message;
+    if (!Number.isSafeInteger(payload?.term) || payload.term < 0)
+      throw new RaftValidationException("Invalid RPC term");
+    switch (type) {
+      case MessageType.VOTE_REQUEST:
+        return this.handleVoteRequest(payload);
+      case MessageType.APPEND_ENTRIES:
+        return this.handleAppendEntries(payload);
+      case MessageType.PRE_VOTE_REQUEST:
+        return this.handlePreVoteRequest(payload);
+      case MessageType.INSTALL_SNAPSHOT:
+        return this.handleInstallSnapshot(payload);
+      case MessageType.TIMEOUT_NOW_REQUEST:
+        await this.handleTimeoutNowRequest(payload);
+        return { term: this.currentTerm };
+      default:
+        throw new RaftValidationException("Unknown RPC type");
+    }
+  }
+
   private async handleRedisMessage(message: any): Promise<void> {
     // Don't process messages if the node is stopping
-    if (!this.redisListenerActive) {
+    if (!this.listenerActive) {
       this.logger.debug("Ignoring message - node is stopping", {
         nodeId: this.config.nodeId,
         messageType: message.type,
@@ -2830,7 +2881,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
 
     try {
-      const { type, payload, requestId, from } = message;
+      const { type, requestId, from } = message;
       const responseKey = `raft:cluster:${this.config.clusterId}:responses:${from}:${requestId}`;
 
       this.logger.debug("Processing Redis message", {
@@ -2840,34 +2891,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         requestId,
       });
 
-      let response;
-
-      switch (type) {
-        case MessageType.VOTE_REQUEST:
-          response = await this.handleVoteRequest(payload);
-          break;
-        case MessageType.APPEND_ENTRIES:
-          response = await this.handleAppendEntries(payload);
-          break;
-        case MessageType.PRE_VOTE_REQUEST:
-          response = await this.handlePreVoteRequest(payload);
-          break;
-        case MessageType.INSTALL_SNAPSHOT:
-          response = await this.handleInstallSnapshot(payload);
-          break;
-        case MessageType.TIMEOUT_NOW_REQUEST:
-          await this.handleTimeoutNowRequest(payload);
-          response = { term: this.currentTerm };
-          break;
-        default:
-          this.logger.warn("Unknown message type", {
-            type,
-            nodeId: this.config.nodeId,
-            from,
-            requestId,
-          });
-          return;
-      }
+      const response = await this.dispatchRequest(message);
 
       // Send response back
       try {

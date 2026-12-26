@@ -44,3 +44,11 @@ Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t Le
 Use `config.storage = new MemoryStorage()` for disposable tests and simulations. A fresh instance starts empty. Reusing the same instance retains its contents until the process exits or the instance is discarded. For a memory-only run disable both the file WAL and automatic snapshots and use a clean, temporary data directory. Explicit snapshot creation can still write files. Do not rely on an in-memory node to remember its vote across a process restart.
 
 Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t MemoryStorage` to verify isolated instances, compaction, literal prefix enumeration and restoration using the same store.
+
+## Transport contract
+
+Set `config.transport` to a separate `RaftTransport` for each node and provide explicit voting peers. The transport implements `start(receive)`, `request(message, signal)` and `stop()`. It routes envelopes by cluster and destination ID, honors AbortSignal and releases listeners on stop. One RPC dispatch path serves Redis and custom transports. The node rejects a wrong destination, cluster or invalid term. Transport adapters are responsible for authenticating peers and validating their wire format.
+
+The network layer enforces requestTimeout and aborts in-flight operations at shutdown. The default transport continues to discover peers through Redis. Supplying both a storage adapter and a transport bypasses Redis connections. When using the default configuration factory its Redis settings can remain at their defaults. Explicit membership determines whom to contact. Reachability is established by RPC responses.
+
+Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts test/network/raft-network.spec.ts`. Three nodes use an in-process transport and an unreachable Redis endpoint. The test verifies election, write, read, catch-up and shutdown. A stalled transport is cancelled at deadline and shutdown.

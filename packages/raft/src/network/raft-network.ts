@@ -4,6 +4,7 @@ import type {
   VoteResponse,
   VoteRequest,
   TimeoutNowRequest,
+  RaftRequest,
   RaftConfiguration,
   PreVoteResponse,
   PreVoteRequest,
@@ -138,6 +139,54 @@ export class RaftNetwork {
 
     try {
       // Check if target exists
+      if (this.config.transport) {
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          this.config.network.requestTimeout,
+        );
+        shutdownCb = () => controller.abort();
+        this.shutdownCallbacks.add(shutdownCb);
+        try {
+          const aborted = new Promise<never>((_, reject) =>
+            controller.signal.addEventListener(
+              "abort",
+              () =>
+                reject(
+                  new RaftNetworkException(
+                    "Transport request cancelled or timed out",
+                  ),
+                ),
+              { once: true },
+            ),
+          );
+          const reply = await Promise.race([
+            aborted,
+            this.config.transport.request(
+              {
+                clusterId: this.config.clusterId,
+                from: this.config.nodeId,
+                to: targetNodeId,
+                type: messageType,
+                payload,
+              } as RaftRequest,
+              controller.signal,
+            ),
+          ]);
+          if (
+            controller.signal.aborted ||
+            !Number.isSafeInteger(reply?.term) ||
+            reply.term < 0
+          )
+            throw new RaftNetworkException(
+              "Aborted or invalid transport reply",
+            );
+          this.recordSuccess(targetNodeId);
+          return reply as T;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       const peerInfo = this.peerDiscovery.getPeerInfo(targetNodeId);
       if (!peerInfo) {
         throw new Error(`Peer not found: ${targetNodeId}`);

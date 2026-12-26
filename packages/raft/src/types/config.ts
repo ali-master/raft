@@ -1,3 +1,4 @@
+import type { RaftTransport } from "./transport";
 import type { RaftStorage } from "./storage";
 import type { LogLevel } from "../constants";
 
@@ -16,6 +17,7 @@ export interface RaftConfiguration {
   peers?: string[];
   redis: RedisConfig;
   storage?: RaftStorage;
+  transport?: RaftTransport;
   peerDiscovery?: PeerDiscoveryConfig;
   voting: VotingConfig;
   retry?: RetryConfig;
