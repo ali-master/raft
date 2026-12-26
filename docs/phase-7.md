@@ -22,3 +22,7 @@ This is the [three-voter model](phase-5.md) used by Observatory. Record the enti
 ## @usex/raft-storage-sqlite
 
 Use `import { sqlite } from "@usex/raft-storage-sqlite"` and pass `const storage = sqlite("./node-1.db")` as the node's storage option. Use a distinct path per node. Stop the node before calling `storage.close()`. The factory uses node:sqlite, supported by the tested Node and Bun runtimes. For an existing Bun database pass it to the exported `SQLiteStorage` constructor and close the database yourself. Pair this backend with explicit voters and a transport for a Redis-free cluster. The check writes to disk, closes, reopens, enumerates keys and deletes an entry.
+
+## @usex/raft-transport-tcp
+
+Import `TcpTransport` and construct `new TcpTransport("a", { a: { host: "127.0.0.1", port: 7001 }, b: { host: "127.0.0.1", port: 7002 } })`. Set it as `transport` in the matching node configuration. Use the same codec and size limit at each endpoint. The package exports the core codecs and TcpTls type. Use the [mutual TLS and identity options](phase-6.md) outside local tests. The package check exchanges a real vote on ephemeral loopback ports.

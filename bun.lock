@@ -45,6 +45,13 @@
       "name": "@usex/raft-testing",
       "version": "0.0.0",
     },
+    "ecosystem/transport-tcp": {
+      "name": "@usex/raft-transport-tcp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
     "packages/kv-server": {
       "name": "@usex/raft-kv-server",
       "version": "0.0.0",
@@ -1526,6 +1533,8 @@
     "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:ecosystem/storage-sqlite"],
 
     "@usex/raft-testing": ["@usex/raft-testing@workspace:ecosystem/testing"],
+
+    "@usex/raft-transport-tcp": ["@usex/raft-transport-tcp@workspace:ecosystem/transport-tcp"],
 
     "@vitest/coverage-istanbul": ["@vitest/coverage-istanbul@5.0.5", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.13", "@jridgewell/trace-mapping": "0.3.31", "@vitest/istanbul-lib-coverage": "^1.0.2", "@vitest/istanbul-lib-instrument": "^1.0.2", "@vitest/istanbul-lib-report": "^1.0.2", "@vitest/istanbul-lib-source-maps": "^1.0.2", "magicast": "^0.5.5", "obug": "^3.0.0", "tinyrainbow": "^3.2.0" }, "peerDependencies": { "vitest": "5.0.5" } }, "sha512-nmbE0+e1JSH9kYEoHGp/iKCQq6+TqwvQ4EcH2zKPULOIrY7rPHxDHsipYGGr+0xMDdzCy46F8zj3edz8dsqvdg=="],
 
