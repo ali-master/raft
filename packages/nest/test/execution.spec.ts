@@ -6,7 +6,7 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { vi, it, expect } from "vitest";
-import { RaftState, RAFT_NODE, LeaderOnly } from "../src";
+import { RequireQuorum, RaftState, RAFT_NODE, LeaderOnly } from "../src";
 
 @Injectable()
 class Work {
@@ -35,6 +35,40 @@ it("injects the node, preserves Nest metadata and executes only on a running lea
     expect(() => work.execute(1)).toThrow(ServiceUnavailableException);
     expect(work.count).toBe(2);
     expect(() => new Work().execute(3)).toThrow("Missing Raft");
+  } finally {
+    await app.close();
+  }
+});
+it("performs a fresh quorum check and rejects a term change before invocation", async () => {
+  const effect = vi.fn();
+  @Injectable()
+  class Task {
+    @RequireQuorum()
+    @LeaderOnly()
+    async run() {
+      effect();
+      return 5;
+    }
+  }
+  let term = 1;
+  const node = {
+    getState: () => RaftState.LEADER,
+    isRunning: () => true,
+    getCurrentTerm: () => term,
+    readIndex: vi.fn(async () => 4),
+  };
+  const app = await Test.createTestingModule({
+    providers: [Task, { provide: RAFT_NODE, useValue: node }],
+  }).compile();
+  try {
+    const task = app.get(Task);
+    await expect(task.run()).resolves.toBe(5);
+    node.readIndex.mockRejectedValueOnce(new Error("partition"));
+    await expect(task.run()).rejects.toThrow("quorum");
+    node.readIndex.mockImplementationOnce(async () => ++term);
+    await expect(task.run()).rejects.toThrow("Leadership changed");
+    expect(effect).toHaveBeenCalledTimes(1);
+    expect(node.readIndex).toHaveBeenCalledTimes(3);
   } finally {
     await app.close();
   }

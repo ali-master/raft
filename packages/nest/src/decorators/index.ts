@@ -1,4 +1,4 @@
-export { LeaderOnly } from "./execution.decorator";
+export { LeaderOnly, RequireQuorum } from "./execution.decorator";
 export * from "./inject-raft.decorator";
 export * from "./raft-event.decorator";
 export * from "./raft-node.decorator";

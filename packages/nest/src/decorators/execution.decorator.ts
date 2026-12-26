@@ -1,6 +1,6 @@
 import { ServiceUnavailableException, Inject } from "@nestjs/common";
-import { RaftState  } from "@usex/raft";
-import type {RaftNode} from "@usex/raft";
+import { RaftState } from "@usex/raft";
+import type { RaftNode } from "@usex/raft";
 import { RAFT_NODE } from "../constants";
 
 const injected = Symbol("raftNode");
@@ -38,6 +38,25 @@ export function LeaderOnly(): MethodDecorator {
   return intercept((node, invoke) => {
     if (!node.isRunning() || node.getState() !== RaftState.LEADER)
       throw new ServiceUnavailableException("Running Raft leader required");
+    return invoke();
+  });
+}
+export function RequireQuorum(): MethodDecorator {
+  return intercept(async (node, invoke) => {
+    const term = node.getCurrentTerm();
+    try {
+      await node.readIndex();
+    } catch (error) {
+      throw new ServiceUnavailableException("Raft quorum unavailable", {
+        cause: error,
+      });
+    }
+    if (
+      !node.isRunning() ||
+      node.getState() !== RaftState.LEADER ||
+      node.getCurrentTerm() !== term
+    )
+      throw new ServiceUnavailableException("Leadership changed");
     return invoke();
   });
 }
