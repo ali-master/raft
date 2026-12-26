@@ -7,6 +7,7 @@ export enum RaftState {
 export enum RaftEventType {
   STATE_CHANGE = "state_change",
   LEADER_ELECTED = "leader_elected",
+  LEADERSHIP_LOST = "leadership_lost",
   VOTE_GRANTED = "vote_granted",
   VOTE_DENIED = "vote_denied",
   LOG_REPLICATED = "log_replicated",

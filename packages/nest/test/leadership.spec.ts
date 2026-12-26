@@ -7,6 +7,7 @@ import {
   RaftState,
   RaftEventType,
   RAFT_EVENT_BUS,
+  OnLeadershipLost,
   OnLeadershipAcquired,
 } from "../src";
 import { raftEventHandlerProvider } from "../src/providers";
@@ -52,4 +53,26 @@ it("reports leadership once through discovery and detaches on teardown", async (
   }
   emit(RaftEventType.LEADER_ELECTED, { leaderId: "a", term: 3 });
   expect(acquired).toHaveBeenCalledTimes(1);
+});
+
+it("only reports an actual transition out of leadership", async () => {
+  const lost = vi.fn();
+  class Jobs {
+    @OnLeadershipLost()
+    stop(event: unknown) {
+      lost(event);
+    }
+  }
+  const { emit, app } = await setup(new Jobs());
+  try {
+    emit(RaftEventType.STATE_CHANGE, { state: RaftState.FOLLOWER });
+    emit(RaftEventType.LEADERSHIP_LOST, { term: 3, reason: "demotion" });
+    emit(RaftEventType.NODE_STOPPED);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { term: 3, reason: "demotion" } }),
+    );
+  } finally {
+    await app.close();
+  }
 });

@@ -513,7 +513,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async stop(): Promise<void> {
     this.clearTimers();
     this.listenerActive = false;
-    this.state = RaftState.FOLLOWER;
+    this.stepDown("stop");
 
     // Shutdown network layer first - this cancels all pending brpop calls
     // via Promise.race so they resolve immediately instead of blocking
@@ -1367,9 +1367,24 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     await this.sendHeartbeats();
   }
 
-  private async becomeFollower(term?: number): Promise<void> {
+  private stepDown(reason: "stop" | "demotion") {
+    const wasLeader = this.state === RaftState.LEADER;
     this.leaderBarrier = undefined;
     this.state = RaftState.FOLLOWER;
+    if (wasLeader) {
+      try {
+        this.publishEvent(RaftEventType.LEADERSHIP_LOST, {
+          term: this.currentTerm,
+          reason,
+        });
+      } catch (error) {
+        this.logger.error("Leadership listener failed", { error });
+      }
+    }
+  }
+
+  private async becomeFollower(term?: number): Promise<void> {
+    this.stepDown("demotion");
 
     if (term && term > this.currentTerm) {
       this.logger.info("Updating term and becoming follower", {

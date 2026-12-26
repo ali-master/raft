@@ -19,3 +19,9 @@ Run `bun run --cwd packages/nest test run test/execution.spec.ts` to exercise a 
 Decorate a provider method with `@OnLeadershipAcquired() start(event: RaftEvent) { /* inspect event.data.term */ }`. Import the event type from `@usex/raft`. This name uses the existing local `OnLeaderElected` event. Choose one spelling per handler. The event fires at election time before the new leader has necessarily committed its first entry. Protect writes with their own preconditions. Event handlers are asynchronous notifications and their failures are logged.
 
 Run `bun run --cwd packages/nest test run test/leadership.spec.ts` for discovery, payload forwarding and listener teardown.
+
+## Leadership loss
+
+Use `@OnLeadershipLost() cancel(event: RaftEvent) { this.controller.abort(); }` to cancel work associated with a former leadership term. The local node emits `LEADERSHIP_LOST` when a leader becomes a follower or is stopped. The payload includes the old `term` and `reason` (`demotion` or `stop`). Initial follower startup and subsequent follower transitions are silent. Guard against late callbacks from older terms. Handle Nest module destruction separately because listeners detach during teardown.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "reports leadership loss"`, rebuild the core, then run `bun run --cwd packages/nest test run test/leadership.spec.ts`.

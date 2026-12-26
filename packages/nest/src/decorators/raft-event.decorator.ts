@@ -123,3 +123,4 @@ export const OnSnapshotRequestReceived = () =>
 export const OnLogCommitted = () => RaftEvent(RaftEventType.LOG_APPLIED);
 export const OnRaftError = () => RaftEvent(RaftEventType.ERROR_OCCURRED);
 export const OnLeadershipAcquired = OnLeaderElected;
+export const OnLeadershipLost = () => RaftEvent(RaftEventType.LEADERSHIP_LOST);

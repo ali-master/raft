@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   recoverAt,
   RaftNode,
+  RaftEventType,
   RaftCommandType,
   inspectArchive,
 } from "../../src";
@@ -372,6 +373,31 @@ describe("Raft specification and durable state", () => {
     await restored.node.stop();
     for (const id of after) await writeFile(join(dir, id), "x");
     await expect(createNode(config)).rejects.toThrow("block checksum");
+  });
+
+  it("reports leadership loss exactly once per term on demotion and stop", async () => {
+    const { node } = await createNode();
+    const seen: unknown[] = [];
+    node.on("raftEvent", (event) => {
+      if (event.type === RaftEventType.LEADERSHIP_LOST) seen.push(event.data);
+    });
+    await node.forceElection();
+    const term = node.getCurrentTerm();
+    for (const delta of [1, 2])
+      await node.handleVoteRequest({
+        term: term + delta,
+        candidateId: "peer",
+        lastLogIndex: 0,
+        lastLogTerm: 0,
+      });
+    expect(seen).toEqual([{ term, reason: "demotion" }]);
+    await node.forceElection();
+    const second = node.getCurrentTerm();
+    await node.stop();
+    expect(seen).toEqual([
+      { term, reason: "demotion" },
+      { term: second, reason: "stop" },
+    ]);
   });
 
   it("replays a recovery archive through a selected applied index without changing the source", async () => {
