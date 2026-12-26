@@ -11,7 +11,8 @@ export interface Replica {
 export interface Frame {
   clusterId: string;
   nodes: Replica[];
-  traffic: unknown;
+  sessionId: string;
+  traffic: { messages: number; failed: number; rate: number; latency: number };
   metricsHistory: unknown;
 }
 export class Observatory {

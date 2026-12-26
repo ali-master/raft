@@ -1,0 +1,27 @@
+{
+  "name": "@usex/raft-mcp",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --ignoreConfig --strict --skipLibCheck --module nodenext --target es2022 --types node --declaration --outDir dist index.ts cli.ts",
+    "test": "node --test check.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@usex/raft-cli": "workspace:^",
+    "zod": "^4.6.7"
+  },
+  "bin": {
+    "raft-mcp": "dist/cli.js"
+  }
+}

@@ -58,3 +58,17 @@ Persist and enforce the token at the protected resource. Work can outlive a TTL 
 After initializing OpenTelemetry, call `const instruments = telemetry(clusterId, tracerProvider, meterProvider)`. The providers default to the global registrations. Supply `tracer: instruments.tracer` in the Raft configuration and call `const detach = instruments.observe(node)`. Invoke `detach()` before disposing the node. The host owns exporter configuration, flushing and SDK shutdown.
 
 The gauges raft.term, raft.commit.index and raft.apply.lag carry cluster and node IDs. Apply lag counts committed entries waiting to apply. The test collects a real SDK batch and confirms detaching stops sampling. An SDK can retain the final point. See [RPC trace propagation](phase-5.md) for the corresponding spans.
+
+## @usex/raft-mcp
+
+Configure an MCP host with command `node`, argument `/absolute/path/to/raft/ecosystem/mcp/dist/cli.js` and environment `RAFT_URL=http://127.0.0.1:3210`. The installed executable is `raft-mcp`. Use a trusted local Observatory and a trusted host. The server uses the official MCP SDK over stdio.
+
+- `raft_cluster_status` lists replicas, terms, roles and commit positions.
+- `raft_explain_election` reports visible leadership and candidates in the current sample. A sample cannot establish the history of a vote.
+- `raft_compare_logs` compares sampled entry terms, types and variant numbers. Uncommitted differences can be transient.
+- `raft_diagnose_replication` compares each commit index with the highest observed commit and reports unapplied and uncommitted counts.
+- `raft_analyze_performance` reports traffic, observed latency and the failed message fraction.
+
+Controls are absent by default. Set `RAFT_MCP_ALLOW=raft_create_snapshot,raft_transfer_leadership,raft_simulate_failure` or a subset to register them. Transfer accepts `nodeId`. Simulation stops the current playground leader. Use the dashboard or CLI heal command for recovery. Each invocation requires affirmative MCP form elicitation by the host. Missing support, denial and session changes prevent execution. Never auto-approve these forms. A session check cannot freeze leadership while the request is in flight.
+
+The SDK client test checks tool discovery, reports and denied and approved mutations. The five read tools were also exercised over stdio against a disposable live cluster.
