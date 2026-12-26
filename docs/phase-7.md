@@ -72,3 +72,7 @@ Configure an MCP host with command `node`, argument `/absolute/path/to/raft/ecos
 Controls are absent by default. Set `RAFT_MCP_ALLOW=raft_create_snapshot,raft_transfer_leadership,raft_simulate_failure` or a subset to register them. Transfer accepts `nodeId`. Simulation stops the current playground leader. Use the dashboard or CLI heal command for recovery. Each invocation requires affirmative MCP form elicitation by the host. Missing support, denial and session changes prevent execution. Never auto-approve these forms. A session check cannot freeze leadership while the request is in flight.
 
 The SDK client test checks tool discovery, reports and denied and approved mutations. The five read tools were also exercised over stdio against a disposable live cluster.
+
+## @usex/raft-react
+
+Import `useRaftStatus` and call `const { connected, frame } = useRaftStatus("/api/events")` at the top level of a React component. Serve it from the Observatory origin or configure a trusted same-origin SSE proxy. Render an unavailable state until connected. The hook clears stale data on malformed messages and disconnect, uses native EventSource reconnection and closes the stream on a URL change or unmount. It issues no requests during server rendering. The check mounts React in a DOM, sends events and verifies cleanup.

@@ -1,0 +1,31 @@
+{
+  "name": "@usex/raft-react",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --ignoreConfig --strict --skipLibCheck --module nodenext --target es2022 --types node --declaration --outDir dist index.ts",
+    "test": "node --test check.mjs"
+  },
+  "dependencies": {
+    "@usex/raft-cli": "workspace:^"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@types/react": "^19.3.0"
+  }
+}

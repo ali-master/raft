@@ -64,6 +64,22 @@
         "@opentelemetry/sdk-metrics": "2.12.0",
       },
     },
+    "ecosystem/react": {
+      "name": "@usex/raft-react",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft-cli": "workspace:^",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "happy-dom": "21.0.4",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "peerDependencies": {
+        "react": ">=18",
+      },
+    },
     "ecosystem/scheduler": {
       "name": "@usex/raft-scheduler",
       "version": "0.0.0",
@@ -1584,6 +1600,8 @@
     "@usex/raft-otel": ["@usex/raft-otel@workspace:ecosystem/otel"],
 
     "@usex/raft-playground": ["@usex/raft-playground@workspace:packages/raft/playground"],
+
+    "@usex/raft-react": ["@usex/raft-react@workspace:ecosystem/react"],
 
     "@usex/raft-scheduler": ["@usex/raft-scheduler@workspace:ecosystem/scheduler"],
 
