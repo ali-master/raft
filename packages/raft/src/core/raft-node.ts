@@ -3067,12 +3067,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if(this.admitted && message.from !== (message.type===MessageType.VOTE_REQUEST || message.type===MessageType.PRE_VOTE_REQUEST ? message.payload.candidateId : message.payload.leaderId))
       throw new RaftValidationException("RPC sender mismatch");
     const version = negotiate(this.config.protocolVersions, message.protocolVersions);
-    if (version === 2 && (typeof message.rpcId !== "string" || !message.rpcId || message.rpcId.length > 128))
+    const rpcId = version === 2 ? message.rpcId : undefined;
+    if (version === 2 && (typeof rpcId !== "string" || !rpcId || rpcId.length > 128))
       throw new RaftValidationException("Missing RPC correlation ID");
     const result = await traceRpc(this.config, message.from, message.type, message, () =>
       this.processRequest(message),
     );
-    return version === 2 ? { ...result, protocolVersion: version, rpcId: message.rpcId } : result;
+    return rpcId ? { ...result, protocolVersion: version, rpcId } : result;
   }
 
   private async processRequest(message: RaftRequest): Promise<RaftReply> {
