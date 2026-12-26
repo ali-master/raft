@@ -1,3 +1,7 @@
+import { rm, readFile, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ApiKeys } from "../../src/api-keys";
 import { randomBytes, createHash } from "node:crypto";
 import { vi, it, expect } from "vitest";
 import { Test } from "@nestjs/testing";
@@ -13,7 +17,7 @@ import { RaftRpcController } from "../../src/raft/raft-rpc.controller";
 
 const token = () => randomBytes(32).toString("base64url");
 const reader = token();
-  const writer = token();
+const writer = token();
 const grant = (secret: string, role: string) => ({
   subject: "client",
   role,
@@ -60,7 +64,7 @@ it("authorizes reads and writes at the HTTP boundary", async () => {
           await app.inject({
             method,
             url: "/kv/x",
-            headers: { authorization: `Bearer ${  key}` },
+            headers: { authorization: `Bearer ${key}` },
           })
         ).statusCode,
       ).toBe(status);
@@ -83,4 +87,46 @@ it("denies unknown controllers and separates operators and peers", () => {
     JSON.stringify([grant(reader, "root")]),
   ])
     expect(() => new AccessGuard(config({ KV_HTTP_GRANTS: bad }))).toThrow();
+});
+
+it("issues, lists, expires and revokes keys without restarting the HTTP server", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "raft-http-"));
+  const keys = new ApiKeys(dir);
+  const app = await start({ KV_API_KEY_DIR: dir });
+  try {
+    const get = async (key: string) =>
+      (
+        await app.inject({
+          method: "GET",
+          url: "/kv/x",
+          headers: { authorization: `Bearer ${  key}` },
+        })
+      ).statusCode;
+    const key = await keys.issue("operator", "reader", 30);
+    expect(await get(key.token)).toBe(200);
+    expect(await get(`${key.token.slice(0, -2)  }!!`)).toBe(401);
+    expect(await readFile(join(dir, `${key.id  }.json`), "utf8")).not.toContain(
+      key.token,
+    );
+    expect(await keys.list()).toEqual([
+      {
+        id: key.id,
+        subject: "operator",
+        role: "reader",
+        expiresAt: key.expiresAt,
+      },
+    ]);
+    vi.spyOn(Date, "now").mockReturnValue(key.expiresAt);
+    try {
+      expect(await keys.authenticate(key.token)).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    await expect(keys.revoke("../secret")).rejects.toThrow();
+    await keys.revoke(key.id);
+    expect(await get(key.token)).toBe(401);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

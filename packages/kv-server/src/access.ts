@@ -15,8 +15,8 @@ import { NamespaceController } from "./kv-store/spaces";
 import { RegistryController } from "./kv-store/registry";
 import { RaftController } from "./raft/raft.controller";
 
-const roles = ["reader", "writer", "admin", "peer"] as const;
-export type Role = (typeof roles)[number];
+import { isRole, ApiKeys } from "./api-keys";
+import type { Role } from "./api-keys";
 interface Principal {
   subject: string;
   role: Role;
@@ -44,10 +44,13 @@ export function allowed(role: Role, controller: Function, method: string) {
 @Injectable()
 export class AccessGuard implements CanActivate {
   private readonly grants: Grant[] = [];
+  private readonly keys?: ApiKeys;
   private readonly enabled: boolean;
   constructor(config: ConfigService) {
     const raw = config.get<string>("KV_HTTP_GRANTS");
-    this.enabled = raw !== undefined;
+    const dir = config.get<string>("KV_API_KEY_DIR");
+    if (dir !== undefined) this.keys = new ApiKeys(dir);
+    this.enabled = raw !== undefined || !!this.keys;
     if (raw === undefined) return;
     let items;
     try {
@@ -61,7 +64,7 @@ export class AccessGuard implements CanActivate {
       if (
         typeof entry?.subject !== "string" ||
         !entry.subject.trim() ||
-        !roles.includes(entry.role) ||
+        !isRole(entry.role) ||
         typeof entry.sha256 !== "string" ||
         !/^[a-f0-9]{64}$/i.test(entry.sha256)
       )
@@ -72,7 +75,7 @@ export class AccessGuard implements CanActivate {
       this.grants.push({ subject: entry.subject, role: entry.role, digest });
     }
   }
-  canActivate(context: ExecutionContext) {
+  async canActivate(context: ExecutionContext) {
     const controller = context.getClass();
     if (
       !this.enabled ||
@@ -80,19 +83,19 @@ export class AccessGuard implements CanActivate {
       controller === TenantController
     )
       return true;
-    const request = context
-      .switchToHttp()
-      .getRequest<{
-        headers: { authorization?: string };
-        method: string;
-        principal?: Principal;
-      }>();
+    const request = context.switchToHttp().getRequest<{
+      headers: { authorization?: string };
+      method: string;
+      principal?: Principal;
+    }>();
     const token = /^Bearer (\S{32,512})$/i.exec(
       request.headers.authorization ?? "",
     )?.[1];
     if (!token) throw new UnauthorizedException();
     const digest = createHash("sha256").update(token).digest();
-    const grant = this.grants.find((g) => timingSafeEqual(g.digest, digest));
+    const grant =
+      this.grants.find((g) => timingSafeEqual(g.digest, digest)) ??
+      (await this.keys?.authenticate(token));
     if (!grant) throw new UnauthorizedException();
     if (!allowed(grant.role, controller, request.method))
       throw new ForbiddenException();

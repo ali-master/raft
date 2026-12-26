@@ -40,3 +40,16 @@ The KV server's `AppModule` installs a global Nest guard. Set `KV_HTTP_GRANTS` t
 Only trusted cluster machines should receive the peer role. Separate its network path from user traffic. Unknown controllers fail closed. Health checks remain public and tenant routes retain their own required bearer grants. Swagger assets and the separate loopback RESP listener are outside the Nest guard. Restrict or disable those separately. Importing individual modules alone does not install this application policy.
 
 Run `bun run --cwd packages/kv-server test run test/integration/access.spec.ts` for Fastify 401/403/200 cases, role separation and invalid configuration.
+
+## API keys
+
+Provision a dedicated protected directory, writable only by the key manager. Mount it read-only on the API server. Set `KV_API_KEY_DIR` on both processes. Each random key has a unique ID, subject, role and expiry. The server reads its digest on every authenticated request. A missing, malformed, expired or revoked record cannot authorize a request. Static grants remain independent.
+
+```sh
+export KV_API_KEY_DIR=/run/raft/http-keys
+bun packages/kv-server/scripts/keys.ts issue analytics reader 86400
+bun packages/kv-server/scripts/keys.ts list
+bun packages/kv-server/scripts/keys.ts revoke "$KEY_ID"
+```
+
+Issue prints the secret once. Capture stdout privately and send the token in the Bearer header. Never log the result. List omits secrets and digests. Lifetime is 1–31536000 seconds. To rotate, issue a replacement, update clients and revoke the old ID. Replicate changes across all serving instances. Revoking affects subsequent requests. Disconnect existing SSE sessions separately. The access integration suite checks digest-only storage, invalid tokens, expiration, path validation and immediate revocation. An isolated CLI smoke run also exercised all three operations.
