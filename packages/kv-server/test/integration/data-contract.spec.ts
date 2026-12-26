@@ -478,13 +478,40 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     await kv.transaction(
       names.map((key) => ({ type: "SET", key, value: "v" })),
     );
-    const url = `${baseUrl  }/kv?prefix=${  encodeURIComponent("پیش[*")}`;
+    const url = `${baseUrl}/kv?prefix=${encodeURIComponent("پیش[*")}`;
     expect(await (await fetch(url)).json()).toEqual([names[1], names[0]]);
-    expect(await (await fetch(`${baseUrl  }/kv`)).json()).toEqual(
+    expect(await (await fetch(`${baseUrl}/kv`)).json()).toEqual(
       expect.arrayContaining(names),
     );
     await kv.deleteValue(names[0]!);
     expect(await (await fetch(url)).json()).toEqual([names[1]]);
     expect(await kv.listKeys("unlikely-missing")).toEqual([]);
+  });
+
+  it("returns ordered batch reads from the written revision including duplicates and misses", async () => {
+    const batch = (body: unknown) =>
+      fetch(`${baseUrl  }/kv/actions/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const keys = ["batch-b", "batch-missing", "batch-a", "batch-b"];
+    const changes = [
+      { type: "SET", key: "batch-a", value: "" },
+      { type: "SET", key: "batch-b", value: "B" },
+    ];
+    expect((await batch({ changes, keys: [] })).status).toBe(400);
+    expect(await kv.getValue("batch-a")).toBeNull();
+    const { revision, items } = await (await batch({ changes, keys })).json();
+    expect(items.map((item: { key: string }) => item.key)).toEqual(keys);
+    expect(items.map((item: { value: string | null }) => item.value)).toEqual([
+      "B",
+      null,
+      "",
+      "B",
+    ]);
+    expect(items[0].modified).toBe(revision);
+    expect(items[1].modified).toBeNull();
+    expect(await (await batch({ keys })).json()).toEqual({ revision, items });
   });
 });

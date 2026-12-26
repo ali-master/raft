@@ -47,3 +47,11 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 Use `GET /kv?prefix=orders%3A` for current keys beginning with `orders:`. Prefixes are literal, case-sensitive strings including Unicode and punctuation. Results with a prefix use JavaScript string ordering. Omitting the parameter preserves the existing unfiltered endpoint. The implementation filters the local Redis hash in memory. Cost scales with the total number of live keys.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check literal metacharacters, Unicode, deletion, missing prefixes and unfiltered listing.
+
+## Batch operations
+
+POST `/kv/actions/batch` with `{"keys":["a","missing","a"],"changes":[{"type":"SET","key":"a","value":"hello"}]}`. The server validates 1 to 256 nonempty read keys before proposing any changes. Optional writes follow the transaction rules. For write-only requests use the transaction endpoint. A read-only batch uses the current local revision and creates no log entry.
+
+The response has one revision and an ordered array of items with key, modified revision and value. Missing values are null and repeated read keys retain their positions. A mixed request reads at the applied write revision even if later operations already changed the key.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify validation before writes, ordering, duplicates, missing keys and revision consistency.

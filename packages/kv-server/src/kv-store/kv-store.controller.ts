@@ -29,12 +29,40 @@ import {
   Allow,
 } from "class-validator";
 
+const changeSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 256,
+  items: {
+    type: "object",
+    required: ["key", "type"],
+    properties: {
+      type: { type: "string", enum: ["SET", "DELETE"] },
+      key: { type: "string" },
+      value: { type: "string" },
+    },
+  },
+};
 class Change {
   @IsIn(["SET", "DELETE"]) type!: "SET" | "DELETE";
   @IsString() key!: string;
   @ValidateIf((obj: Change) => obj.type === "SET" || obj.value !== undefined)
   @IsString()
   value?: string;
+}
+class BatchBody {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(256)
+  @IsString({ each: true })
+  keys!: string[];
+  @ValidateIf((obj: BatchBody) => obj.changes !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(256)
+  @ValidateNested({ each: true })
+  @Type(() => Change)
+  changes?: Change[];
 }
 class TransactionBody {
   @IsArray()
@@ -90,6 +118,50 @@ export class KVStoreController {
   compareAndSwap(@Param("key") key: string, @Body() body: CompareBody) {
     return this.kvStoreService.compareAndSwap(key, body.expected, body.value);
   }
+  @Post("actions/batch")
+  @ApiOperation({
+    summary: "Read a batch at one revision after optional atomic changes",
+  })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["keys"],
+      properties: {
+        keys: {
+          type: "array",
+          minItems: 1,
+          maxItems: 256,
+          items: { type: "string" },
+        },
+        changes: changeSchema,
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["revision", "items"],
+      properties: {
+        revision: { type: "integer" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["key", "modified", "value"],
+            properties: {
+              key: { type: "string" },
+              modified: { type: "integer", nullable: true },
+              value: { type: "string", nullable: true },
+            },
+          },
+        },
+      },
+    },
+  })
+  batch(@Body() body: BatchBody) {
+    return this.kvStoreService.batch(body.keys, body.changes);
+  }
   @Post("actions/transaction")
   @ApiOperation({ summary: "Apply distinct changes at a single KV revision" })
   @ApiBody({
@@ -97,20 +169,7 @@ export class KVStoreController {
       type: "object",
       required: ["changes"],
       properties: {
-        changes: {
-          type: "array",
-          minItems: 1,
-          maxItems: 256,
-          items: {
-            type: "object",
-            required: ["key", "type"],
-            properties: {
-              type: { type: "string", enum: ["SET", "DELETE"] },
-              key: { type: "string" },
-              value: { type: "string" },
-            },
-          },
-        },
+        changes: changeSchema,
       },
     },
   })

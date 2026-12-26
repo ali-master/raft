@@ -47,6 +47,26 @@ export class KVStoreService {
         : expected,
     );
   }
+  async batch(keys: string[], changes?: KVOperation[]) {
+    if (
+      !Array.isArray(keys) ||
+      !keys.length ||
+      keys.length > 256 ||
+      keys.some((key) => !key || typeof key !== "string")
+    )
+      throw new BadRequestException("Expected 1 to 256 read keys");
+    const revision =
+      changes === undefined
+        ? this.stateMachine.getRevision()
+        : (await this.transaction(changes)).revision;
+    return {
+      revision,
+      items: keys.map((key) => {
+        const { modified, value } = this.at(key, revision);
+        return { key, modified, value };
+      }),
+    };
+  }
   async transaction(changes: KVOperation[]) {
     if (!validChanges(changes))
       throw new BadRequestException(
