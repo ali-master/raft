@@ -18,7 +18,7 @@ function digest(body: string) {
 
 export function encodeArchive(value: Archive): Buffer {
   const body = JSON.stringify(value);
-  return Buffer.from(`RAFT-ARCHIVE-1 ${  digest(body)  }\n${  body}`);
+  return Buffer.from(`RAFT-ARCHIVE-1 ${digest(body)}\n${body}`);
 }
 
 export function inspectArchive(bytes: Buffer): Archive {
@@ -26,7 +26,7 @@ export function inspectArchive(bytes: Buffer): Archive {
   const body = bytes.toString("utf8", end + 1);
   if (
     end < 0 ||
-    bytes.toString("utf8", 0, end) !== `RAFT-ARCHIVE-1 ${  digest(body)}`
+    bytes.toString("utf8", 0, end) !== `RAFT-ARCHIVE-1 ${digest(body)}`
   )
     throw new RaftStorageException("Invalid archive checksum");
   const data = JSON.parse(body) as Archive;
@@ -77,4 +77,53 @@ export async function recoverAt<T>(
       await target.apply(entry.commandPayload as T);
   }
   return { clusterId: archive.clusterId, index: position };
+}
+
+export async function recoverDisaster<M extends StateMachine<never>>(options: {
+  clusterId: string;
+  index: number;
+  sources: readonly (() => Promise<Buffer>)[];
+  create: () => Promise<M>;
+  verify: (machine: M) => Promise<boolean>;
+  discard: (machine: M) => Promise<void>;
+}) {
+  const { clusterId, index, sources } = options;
+  if (
+    !clusterId ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    !sources.length
+  )
+    throw new RaftStorageException("Invalid disaster recovery plan");
+  const errors: unknown[] = [];
+  for (const [source, load] of sources.entries()) {
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(await load());
+      const archive = inspectArchive(bytes);
+      if (
+        archive.clusterId !== clusterId ||
+        archive.baseIndex > index ||
+        archive.appliedIndex < index
+      )
+        throw new RaftStorageException("Backup does not cover recovery point");
+    } catch (error) {
+      errors.push(error);
+      continue;
+    }
+    const machine = await options.create();
+    try {
+      await recoverAt(bytes, machine, index);
+      if ((await options.verify(machine)) !== true)
+        throw new RaftStorageException("Recovery validation failed");
+      return { machine, clusterId, index, source };
+    } catch (error) {
+      errors.push(error);
+      await options.discard(machine);
+    }
+  }
+  throw new AggregateError(
+    errors,
+    "No verified restore at the requested index",
+  );
 }

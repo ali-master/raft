@@ -162,3 +162,23 @@ const bytes = await store.download(bucket, key, receipt.clusterId);
 ```
 
 Record the receipt and exact key outside the cluster. The provider must honor conditional PutObject with If-None-Match * to prevent replacement. Enable bucket versioning or object lock for stronger retention. AES-GCM binds the cluster ID and object key. Loading also verifies archive integrity. Each object is buffered in memory and capped at 128 MiB after encryption. Use `sh ops/test-minio.sh` for a disposable MinIO round trip, overwrite rejection and integrity tests. No credentials or keys go in the archive.
+
+## Automated disaster recovery
+
+After fencing failed writers, use the trusted receipt for the exact recovery point. Supply ordered, time-bounded loaders from separate backup locations. Each candidate must cover the requested index. Create a fresh isolated state machine for each replay, disable external side effects and validate business invariants or compare a deterministic digest against an independently recorded value.
+
+```ts
+const restored = await recoverDisaster({
+  clusterId: receipt.clusterId,
+  index: receipt.appliedIndex,
+  sources: [primary, secondary].map(store =>
+    () => store.download(bucket, key, receipt.clusterId)),
+  create: createEmptyMachine,
+  verify: checkApplicationState,
+  discard: closeAndRemoveStaging,
+});
+```
+
+Replay or validation failure discards that staging instance and tries the next source. Allocation or cleanup failure stops recovery. If no candidate succeeds inspect AggregateError.errors. The result contains the verified machine and zero-based source index. The caller owns the successful instance. This restores application state only. Provision fresh Raft membership separately, verify quorum and switch traffic after validation. Never inject a recovered machine into a live log or start a second writable cluster under the original identity.
+
+Run `bun run --cwd packages/raft test run test/integration/recovery.spec.ts test/integration/spec-compliance.spec.ts` to test fallback, failure isolation and point-in-time replay.
