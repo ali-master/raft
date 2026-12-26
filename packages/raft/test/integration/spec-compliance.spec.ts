@@ -81,6 +81,65 @@ describe("Raft specification and durable state", () => {
     return { node, state, config };
   }
 
+  it("enforces admission before changing terms or adding voters and learners", async () => {
+    const { node, config } = await createNode();
+    await node.stop();
+    config.admittedNodes = [config.nodeId];
+    const { node: protectedNode } = await createNode(config);
+    await protectedNode.forceElection();
+    const before = protectedNode.getCurrentTerm();
+    const request = {
+      candidateId: "unknown",
+      term: before + 1,
+      lastLogTerm: 0,
+      lastLogIndex: 0,
+    };
+    await expect(protectedNode.handleVoteRequest(request)).rejects.toThrow(
+      "admitted",
+    );
+    await expect(protectedNode.handlePreVoteRequest(request)).rejects.toThrow(
+      "admitted",
+    );
+    await expect(
+      protectedNode.handleTimeoutNowRequest({
+        leaderId: "unknown",
+        term: before + 1,
+      }),
+    ).rejects.toThrow("admitted");
+    await expect(
+      protectedNode.handleAppendEntries({
+        leaderId: "unknown",
+        term: before + 1,
+        entries: [],
+        prevLogIndex: 0,
+        prevLogTerm: 0,
+        leaderCommit: 0,
+      }),
+    ).rejects.toThrow("admitted");
+    await expect(
+      protectedNode.handleInstallSnapshot({
+        leaderId: "unknown",
+        term: before + 1,
+        offset: 0,
+        done: true,
+        data: Buffer.from("[]"),
+        lastIncludedIndex: 2,
+        lastIncludedTerm: before,
+      }),
+    ).rejects.toThrow("admitted");
+    await expect(protectedNode.addLearner("unknown")).rejects.toThrow(
+      "admitted",
+    );
+    await expect(
+      protectedNode.changeClusterConfiguration(["unknown"]),
+    ).rejects.toThrow("admitted");
+    expect(protectedNode.getCurrentTerm()).toBe(before);
+    expect(protectedNode.getPeers()).toEqual([config.nodeId]);
+    expect(
+      () => new RaftNode({ ...config, admittedNodes: [] }, new State()),
+    ).toThrow("admitted");
+  });
+
   it("does not expire persistent term, vote or log entries", async () => {
     const { node, config } = await createNode();
     await node.forceElection();

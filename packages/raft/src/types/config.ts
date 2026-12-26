@@ -18,6 +18,7 @@ export interface RaftConfiguration {
   maxLogEntries?: number;
   snapshotThreshold?: number;
   peers?: string[];
+  admittedNodes?: readonly string[];
   redis: RedisConfig;
   storage?: RaftStorage;
   transport?: RaftTransport;

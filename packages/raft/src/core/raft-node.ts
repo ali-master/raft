@@ -140,6 +140,17 @@ function validMembership(value: unknown): value is ConfigurationChangePayload {
 
 export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly config: RaftConfiguration;
+  private readonly admitted?: Set<string>;
+  private checkAdmission(id:string) {
+    if(this.admitted && !this.admitted.has(id))
+      throw new RaftValidationException("Node not admitted");
+  }
+  private checkMembership(value:unknown) {
+    if(!this.admitted)return;
+    if(!validMembership(value))throw new RaftValidationException("Invalid proposed membership");
+    for(const id of [...value.newPeers,...(value.oldPeers??[]),...(value.learners??[])])
+      this.checkAdmission(id);
+  }
   private readonly storage: Redis;
   private readonly persistence: RaftStorage;
   private readonly log: RaftLog<TCommand>;
@@ -236,6 +247,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     private readonly sharedStorage?: Redis,
   ) {
     super();
+    if(config.admittedNodes!==undefined) {
+      if(!Array.isArray(config.admittedNodes)||config.admittedNodes.some(id=>typeof id!=="string"||!id.trim()))
+        throw new RaftValidationException("Invalid admission policy");
+      this.admitted=new Set(config.admittedNodes);
+      this.checkAdmission(config.nodeId);
+      this.checkMembership({newPeers:config.peers});
+    }
     for (const value of [
       config.network.batchSize,
       config.network.maxPendingEntries,
@@ -397,6 +415,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       }
       this.state = RaftState.FOLLOWER;
       this.lastLeaderId = undefined;
+      this.checkMembership(this.committedConfiguration);
+      this.checkMembership(this.activeConfiguration);
       this.initialized = true;
 
       if (this.config.transport) {
@@ -2105,6 +2125,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private async installSnapshot(
     request: InstallSnapshotRequest,
   ): Promise<InstallSnapshotResponse> {
+    this.checkAdmission(request.leaderId);
+    if(request.configuration!==undefined)this.checkMembership(request.configuration);
     this.logger.info("Received InstallSnapshot request", {
       nodeId: this.config.nodeId,
       term: this.currentTerm,
@@ -2428,6 +2450,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async updateLearners(learners: string[]): Promise<void> {
     const payload = { newPeers: this.getPeers(), learners };
+    this.checkMembership(payload);
     if (
       this.draining ||
       this.state !== RaftState.LEADER ||
@@ -2541,6 +2564,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const cOld = this.activeConfiguration.newPeers;
     const cNew = Array.from(new Set([...newPeerIds, this.config.nodeId])); // Ensure leader is part of C_new
 
+    this.checkMembership({newPeers:cNew});
     if (!validMembership({ newPeers: cNew })) {
       throw new RaftValidationException("Invalid peer list");
     }
@@ -2814,6 +2838,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async handleTimeoutNowRequest(
     request: TimeoutNowRequest,
   ): Promise<void> {
+    this.checkAdmission(request.leaderId);
     this.logger.info("Received TimeoutNowRequest", {
       nodeId: this.config.nodeId,
       from: request.leaderId,
@@ -2872,6 +2897,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async handlePreVoteRequest(
     request: PreVoteRequest,
   ): Promise<PreVoteResponse> {
+    this.checkAdmission(request.candidateId);
     if (
       !this.getPeers().includes(this.config.nodeId) ||
       this.getLearners().includes(request.candidateId)
@@ -3032,6 +3058,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async dispatchRequest(message: RaftRequest): Promise<RaftReply> {
+    this.checkAdmission(message.from);
+    if(this.admitted && message.from !== (message.type===MessageType.VOTE_REQUEST || message.type===MessageType.PRE_VOTE_REQUEST ? message.payload.candidateId : message.payload.leaderId))
+      throw new RaftValidationException("RPC sender mismatch");
     return traceRpc(this.config, message.from, message.type, message, () =>
       this.processRequest(message),
     );
@@ -3124,6 +3153,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public async handleVoteRequest(request: VoteRequest): Promise<VoteResponse> {
+    this.checkAdmission(request.candidateId);
     this.logger.debug("Handling VoteRequest", {
       nodeId: this.config.nodeId,
       request,
@@ -3225,6 +3255,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async handleAppendEntries(
     request: AppendEntriesRequest,
   ): Promise<AppendEntriesResponse> {
+    this.checkAdmission(request.leaderId);
+    if(this.admitted) for(const entry of request.entries) if(entry.commandType===RaftCommandType.CHANGE_CONFIG) this.checkMembership(entry.commandPayload);
     this.logger.debug("Handling AppendEntriesRequest", {
       nodeId: this.config.nodeId,
       request: {
