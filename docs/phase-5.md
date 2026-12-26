@@ -44,3 +44,7 @@ Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integr
 ### Fill disk
 
 Select **Fill disk** and append an entry. For ten seconds the playground rejects application entries before WAL writes with ENOSPC. Consensus metadata and no-op entries remain available. No disk space is consumed by the fault. The unit test checks filtering. Run `bun run --cwd packages/raft build` then `bun run --cwd packages/raft/playground test:commands` with Docker to verify that the leader's last index stays unchanged and writes recover after clearing the fault on three nodes.
+
+### Slow disk
+
+Select **Slow disk** then append an entry or a burst. Each application entry waits 150 ms at each participating node's WAL boundary for ten seconds. Already delayed writes complete after the fault ends. The slow disk test verifies that a delayed write reaches its destination exactly once.

@@ -422,3 +422,17 @@ test("a full simulated disk rejects application writes before reaching the WAL",
   await wal.appendLogEntry({commandType:"APPLICATION"});
   expect(writes).toEqual(["NO_OP","APPLICATION"]);
 });
+
+test("slow disk delays application persistence and preserves the payload", async()=>{
+  const faults=new PlaygroundFaults();
+  const writes:string[]=[];
+  const wal={async appendLogEntry(entry:{commandType:string}){writes.push(entry.commandType)}};
+  faults.wrapWal(wal);
+  faults.inject("slow");
+  const started=performance.now();
+  const write=wal.appendLogEntry({commandType:"APPLICATION"});
+  expect(writes).toEqual([]);
+  await write;
+  expect(performance.now()-started).toBeGreaterThanOrEqual(140);
+  expect(writes).toEqual(["APPLICATION"]);
+});

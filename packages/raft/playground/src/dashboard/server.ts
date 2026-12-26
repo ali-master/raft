@@ -486,6 +486,10 @@ export class PlaygroundDashboard {
         this.manager.faults.inject("full");
         break;
       }
+      case "slow": {
+        this.manager.faults.inject("slow");
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;

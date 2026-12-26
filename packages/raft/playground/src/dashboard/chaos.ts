@@ -1,4 +1,5 @@
 export const scenarios = {
+  slow: ["Slow disk", "Add 150 ms to application WAL writes for 10 seconds."],
   full: [
     "Fill disk",
     "Reject application WAL writes with ENOSPC for 10 seconds. Try appending an entry.",
@@ -37,7 +38,7 @@ export async function stopPair(
     if (result.status === "rejected") throw result.reason;
 }
 
-type Fault = "full" | "loss" | "jitter";
+type Fault = "slow" | "full" | "loss" | "jitter";
 
 export class PlaygroundFaults {
   private until = 0;
@@ -65,6 +66,8 @@ export class PlaygroundFaults {
         throw Object.assign(new Error("ENOSPC simulated disk full"), {
           code: "ENOSPC",
         });
+      if (entry.commandType === "APPLICATION" && this.active === "slow")
+        await Bun.sleep(150);
       return append(entry);
     };
   }
