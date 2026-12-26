@@ -59,6 +59,7 @@ export interface NetworkConfig {
 }
 
 export interface PersistenceConfig {
+  encryption?: import("../persistence/at-rest").AtRestKeys;
   enableSnapshots: boolean;
   snapshotInterval: number;
   snapshotBlockBytes?: number;

@@ -69,3 +69,17 @@ Set `KV_OIDC` to JSON with an exact issuer, dedicated API audience and trusted J
 Configure the issuer to include a server-controlled string claim `raft_role` in access tokens. Allowed values are reader, writer and admin. Reserve the API audience for access tokens. The guard checks the signature with jose, accepts RS256 and ES256, requires exp and a nonempty sub and enforces issuer and audience. Send the token as a Bearer credential. Verification failures return 401. Role restrictions still return 403. Static grants and API keys can coexist with JWT.
 
 Use either an HTTPS JWKS URI or a local public `jwks` object containing a keys array. Configure these from trusted deployment settings. The application does not implement a browser login flow. The access suite signs ES256 tokens locally and tests mismatched keys, subject, role, issuer, expiration, audience and insecure endpoint configuration. Live identity provider integration remains unverified.
+
+## Encryption at rest
+
+Use a fresh data directory and storage namespace. Load 32-byte random keys from your secret manager. Give each key a stable unique ID and each node a dedicated key set.
+
+```ts
+import { AtRestKeys } from "@usex/raft";
+const keys = new AtRestKeys("current", { current: keyBytes });
+config.persistence.encryption = keys;
+```
+
+WAL records use AES-256-GCM after optional compression with a random 12-byte nonce per record. Mirrored log entries use the same key set with their storage key as associated data. WAL records bind to their segment ID. Keys are copied into private fields. Unencrypted records are rejected when encryption is configured. A wrong or missing key prevents recovery. Keep backed-up keys separate from storage. This configuration does not migrate existing data. Verify recovery into a clean encrypted deployment before switching.
+
+Segment metadata, file names, hard-state adapter keys, application-owned state, RPC traffic, diagnostics and exported archives need separate protection. Never put secrets in identifiers or logs. Run `bun run --cwd packages/raft test run test/persistence/encryption.spec.ts` for configuration, wrong keys, context separation, randomized encryption and recovery with and without a WAL.

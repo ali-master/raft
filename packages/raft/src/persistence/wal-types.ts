@@ -45,6 +45,7 @@ export enum WALSegmentStatus {
 }
 
 export interface WALOptions {
+  encryption?: import("./at-rest").AtRestKeys;
   dataDir: string;
   maxSegmentSize: number;
   maxWalSize: number;

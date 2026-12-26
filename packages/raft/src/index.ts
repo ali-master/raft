@@ -26,7 +26,6 @@ export {
   type ReadConsistency,
   verifySnapshot,
 } from "./core/raft-node";
-
 // Exceptions
 export {
   RaftConfigurationException,
@@ -39,9 +38,10 @@ export {
   RaftTimeoutException,
   RaftValidationException,
 } from "./exceptions";
-export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 
+export { RaftMetricsCollector } from "./monitoring/metrics-collector";
 export { discoverKubernetes } from "./network/discover-kubernetes";
+
 export { discoverSrv } from "./network/discover-srv";
 export { grpcSchema, GrpcTransport } from "./network/grpc-transport";
 export { type QuicSession, QuicTransport } from "./network/quic-transport";
@@ -52,7 +52,6 @@ export {
 } from "./network/tcp-transport";
 export { ThrottledTransport } from "./network/throttled-transport";
 export { WebSocketTransport } from "./network/websocket-transport";
-
 // Core exports
 export {
   gzipCodec,
@@ -60,6 +59,8 @@ export {
   messagePack,
   type WireCodec,
 } from "./network/wire";
+
+export { AtRestKeys } from "./persistence/at-rest";
 
 export { LevelStorage } from "./persistence/level-storage";
 
