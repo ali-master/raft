@@ -1,4 +1,8 @@
 export const scenarios = {
+  corrupt: [
+    "Corrupt snapshot copy",
+    "Verify a bit flip on an in-memory copy of the leader snapshot. Create a snapshot first.",
+  ],
   slow: ["Slow disk", "Add 150 ms to application WAL writes for 10 seconds."],
   full: [
     "Fill disk",

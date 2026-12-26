@@ -48,3 +48,7 @@ Select **Fill disk** and append an entry. For ten seconds the playground rejects
 ### Slow disk
 
 Select **Slow disk** then append an entry or a burst. Each application entry waits 150 ms at each participating node's WAL boundary for ten seconds. Already delayed writes complete after the fault ends. The slow disk test verifies that a delayed write reaches its destination exactly once.
+
+### Corrupt snapshot copy
+
+Create a snapshot from the Experiment menu after committing a write, then choose **Corrupt snapshot copy**. This reads the leader's latest snapshot with `await node.readSnapshot()`, checks the original using `verifySnapshot(bytes, index, term)`, flips one bit in memory and checks again. A successful drill produces a corruption detection event. The API returns null before the first snapshot. Treat the returned bytes as sensitive. The verifier rejects unchecksummed legacy files. No bytes are returned via HTTP. Run the Docker command suite with `-t "corruption drill"` to check detection and preservation of the original.

@@ -71,6 +71,12 @@ function encodeSnapshot(
   return Buffer.concat([Buffer.from(`RAFT1 ${digest} ${header}\n`), data]);
 }
 
+export function verifySnapshot(bytes: Buffer, index: number, term: number): void {
+  if (bytes.subarray(0, 6).toString() !== "RAFT1 ")
+    throw new RaftStorageException("Expected a checksummed snapshot");
+  decodeSnapshot(bytes, index, term);
+}
+
 function decodeSnapshot(bytes: Buffer, index: number, term: number) {
   // Legacy files contained only the application's bytes.
   if (bytes.subarray(0, 6).toString() !== "RAFT1 ")
@@ -1720,6 +1726,16 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       () => {},
     );
     return task;
+  }
+
+  public async readSnapshot() {
+    const meta = this.latestSnapshotMeta;
+    if (!meta) return null;
+    return {
+      index: meta.lastIncludedIndex,
+      term: meta.lastIncludedTerm,
+      bytes: await readSnapshotFile(meta.filePath),
+    };
   }
 
   public createSnapshot(): Promise<void> {

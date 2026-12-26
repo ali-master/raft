@@ -309,3 +309,14 @@ test("full WAL leaves the live leader log unchanged and clearing allows writes",
   } finally { manager.faults.clear(); }
   expect((await post({ action: "write" })).status).toBe(200);
 });
+
+test("corruption drill detects damage and preserves the leader snapshot", async () => {
+  const leader = manager.getLeader()!.node;
+  await leader.createSnapshot();
+  const original = await leader.readSnapshot();
+  expect(original).toBeTruthy();
+  const result=await post({ action:"corrupt" });
+  expect(await result.text()).toContain('"ok":true');
+  expect(dashboard.journal.history.some(event=>event.type==="corruption_detected")).toBe(true);
+  expect(await leader.readSnapshot()).toEqual(original);
+});

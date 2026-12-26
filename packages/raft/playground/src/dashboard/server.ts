@@ -1,6 +1,7 @@
 import { serve, build } from "bun";
 import type { Server, BuildArtifact } from "bun";
 import tailwind from "bun-plugin-tailwind";
+import { verifySnapshot } from "@usex/raft";
 import type { RaftEvent } from "@usex/raft";
 import type { NodeInfo, ClusterManager } from "../utils/cluster-manager";
 import { CounterStateMachine } from "../state-machines/counter-state-machine";
@@ -489,6 +490,30 @@ export class PlaygroundDashboard {
       case "slow": {
         this.manager.faults.inject("slow");
         break;
+      }
+      case "corrupt": {
+        if (!leader) throw new Error("No running leader");
+        const snapshot = await leader.node.readSnapshot();
+        if (!snapshot) throw new Error("Create a snapshot first");
+        const { bytes, index, term } = snapshot;
+        verifySnapshot(bytes, index, term);
+        bytes[bytes.length - 1] ^= 1;
+        try {
+          verifySnapshot(bytes, index, term);
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            error.message !== "Invalid snapshot checksum"
+          )
+            throw error;
+          this.journal.publish("corruption_detected", leader.nodeId, {
+            index,
+            term,
+            message: "Damaged snapshot copy rejected",
+          });
+          break;
+        }
+        throw new Error("Damaged snapshot copy passed validation");
       }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });

@@ -21,7 +21,7 @@ export {
   DeduplicatingStateMachine,
 } from "./core/deduplicating-state-machine";
 export { MultiRaft } from "./core/multi-raft";
-export { RaftNode, type ReadConsistency } from "./core/raft-node";
+export { RaftNode, type ReadConsistency, verifySnapshot } from "./core/raft-node";
 
 // Exceptions
 export {
