@@ -29,6 +29,7 @@ export class PlaygroundDashboard {
   busy = false;
   status = "starting";
   private server?: Server<undefined>;
+  private peers: string[] = [];
   private assets = new Map<string, BuildArtifact>();
   private timer?: ReturnType<typeof setInterval>;
   private retainedNodes: ReturnType<PlaygroundDashboard["readNodes"]> = [];
@@ -58,6 +59,13 @@ export class PlaygroundDashboard {
       options.port ?? Number(process.env.RAFT_DASHBOARD_PORT ?? 3210);
     if (!Number.isInteger(port) || port < 0 || port > 65535)
       throw new Error("Invalid RAFT_DASHBOARD_PORT");
+    const ports = process.env.RAFT_DASHBOARD_PEERS?.split(",") ?? [];
+    if (
+      ports.length > 12 ||
+      ports.some((p) => !/^[1-9]\d{0,4}$/.test(p) || Number(p) > 65535)
+    )
+      throw new Error("Invalid RAFT_DASHBOARD_PEERS");
+    this.peers = [...new Set(ports)].map((p) => `http://127.0.0.1:${  p}`);
     const bundle = await build({
       entrypoints: [new URL("./public/index.html", import.meta.url).pathname],
       target: "browser",
@@ -366,6 +374,57 @@ export class PlaygroundDashboard {
         }
       }
       return json(200, results);
+    }
+    if (request.method === "GET" && path === "/api/overview") {
+      const nodes = this.readNodes();
+      return json(200, {
+        clusterId: this.clusterId,
+        status: this.status,
+        running: nodes.filter((n) => n.running).length,
+        total: nodes.length,
+        commit: Math.max(0, ...nodes.map((n) => n.commitIndex)),
+        leaders: nodes
+          .filter((n) => n.running && n.role === "leader")
+          .map((n) => n.id)
+          .join(", "),
+      });
+    }
+    if (request.method === "GET" && path === "/api/clusters") {
+      const urls = [...new Set([this.url, ...this.peers])];
+      return json(
+        200,
+        await Promise.all(
+          urls.map(async (url) => {
+            try {
+              const response = await fetch(`${url  }/api/overview`, {
+                redirect: "error",
+                signal: AbortSignal.timeout(1500),
+              });
+              if (!response.ok) throw new Error();
+              const { clusterId, status, running, total, commit, leaders } =
+                (await response.json()) as Record<string, unknown>;
+              if (
+                [clusterId, status, leaders].some(
+                  (v) => typeof v !== "string",
+                ) ||
+                ![running, total, commit].every(Number.isSafeInteger)
+              )
+                throw new Error();
+              return {
+                url,
+                clusterId,
+                status,
+                running,
+                total,
+                commit,
+                leaders,
+              };
+            } catch {
+              return { url, status: "Unavailable" };
+            }
+          }),
+        ),
+      );
     }
     if (request.method === "GET" && path === "/api/state")
       return json(200, this.snapshot());

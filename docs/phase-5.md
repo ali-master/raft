@@ -133,3 +133,9 @@ Use unique cluster IDs, scrape each node once and eliminate duplicate remote-wri
 ## Incident timeline
 
 Expand **Incident timeline** to correlate operator actions, failed RPCs, node changes, elections, errors and recovery. The latest 100 retained groups appear in journal order, with time relative to the first displayed group. Adjacent failures on the same route, method and phase within a second are grouped. Use time travel to pin a frame. Clock shifts can affect elapsed time, and omitted events limit conclusions about causality. The timeline test checks grouping on either side of a leader election.
+
+## Multi-cluster dashboard
+
+Start two live dashboards on separate ports, with isolated Redis instances or namespaces. For example, set `RAFT_DASHBOARD_PORT=3211` on the second process. Start the primary with `RAFT_DASHBOARD_PORT=3210 RAFT_DASHBOARD_PEERS=3211,3212` for two peers. Open **Clusters** and choose **Refresh clusters**. Compare leader IDs, running counts and maximum commit indexes. Open a cluster link to control it directly.
+
+Only list trusted local dashboard ports. The primary queries the local summary endpoint of each configured peer with a 1.5 second timeout. It accepts up to twelve ports, rejects redirects and provides no proxy for remote commands or arbitrary URLs. A missing peer appears as unavailable. The cluster panel test starts two real dashboard servers and one invalid responder and checks validation and isolation.

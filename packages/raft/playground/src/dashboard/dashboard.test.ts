@@ -510,3 +510,25 @@ test("timeline groups adjacent failed sends without masking an election",()=>{
  packet();
  expect(incidentTimeline(j.history.slice().reverse()).map(row=>[row.event.id,row.count])).toEqual([[1,2],[3,1],[5,1]]);
 });
+
+test("cluster panel queries only configured loopback dashboards and isolates bad responses",async()=>{
+ const original=process.env.RAFT_DASHBOARD_PEERS;
+ const a=new PlaygroundDashboard(new ClusterManager("one"),"one",true);
+ const b=new PlaygroundDashboard(new ClusterManager("two"),"two",true);
+ const invalid=Bun.serve({port:0,hostname:"127.0.0.1",fetch:()=>Response.json({secret:"omit"})});
+ try{
+   process.env.RAFT_DASHBOARD_PEERS="https://example.com";
+   await expect(a.start({port:0,openBrowser:false})).rejects.toThrow("PEERS");
+   delete process.env.RAFT_DASHBOARD_PEERS;
+   await b.start({port:0,openBrowser:false});
+   process.env.RAFT_DASHBOARD_PEERS=`${new URL(b.url).port},${invalid.port}`;
+   await a.start({port:0,openBrowser:false});
+   const rows=await (await fetch(`${a.url}/api/clusters?port=1`)).json() as {clusterId?:string;status:string}[];
+   expect(rows.map(r=>r.clusterId??r.status)).toEqual(["one","two","Unavailable"]);
+   expect(JSON.stringify(rows)).not.toContain("secret");
+ } finally {
+   if(original===undefined) delete process.env.RAFT_DASHBOARD_PEERS;
+   else process.env.RAFT_DASHBOARD_PEERS=original;
+   await Promise.all([a.close(),b.close(),invalid.stop(true)]);
+ }
+});

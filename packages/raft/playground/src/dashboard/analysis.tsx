@@ -6,7 +6,8 @@ import {
   logDiff,
   lagBand,
   incidentTimeline,
-  electionSteps, describeEvent 
+  electionSteps,
+  describeEvent,
 } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
@@ -267,6 +268,12 @@ export function Analysis({
           <IncidentTimeline events={events} />
         </div>
       </details>
+      {state.controls && (
+        <details className="py-4">
+          <summary className="cursor-pointer font-medium">Clusters</summary>
+          <ClusterList />
+        </details>
+      )}
     </section>
   );
 }
@@ -369,10 +376,50 @@ function IncidentTimeline({ events }: { events: ObservatoryEvent[] }) {
             {event.time - rows[0].event.time} ms
           </span>
           <p className="break-words">
-            {event.nodeId} · {describeEvent(event)} {count > 1 && `× ${  count}`}
+            {event.nodeId} · {describeEvent(event)} {count > 1 && `× ${count}`}
           </p>
         </li>
       ))}
     </ol>
+  );
+}
+
+function ClusterList() {
+  const { results, status, check } = useInspection<{
+    url: string;
+    clusterId?: string;
+    status: string;
+    running?: number;
+    total?: number;
+    commit?: number;
+    leaders?: string;
+  }>("/api/clusters");
+  return (
+    <div className="pt-4 space-y-3">
+      <Button
+        size="sm"
+        onClick={() => void check()}
+        disabled={status === "Checking"}
+      >
+        Refresh clusters
+      </Button>
+      <p role="status">{status}</p>
+      {results.map((r) => (
+        <p key={r.url}>
+          <a
+            className="text-primary underline"
+            href={r.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {r.clusterId ?? r.url}
+          </a>
+          {" · "}
+          {r.status}{" "}
+          {r.clusterId &&
+            `· ${r.running}/${r.total} running · #${r.commit} · Leaders ${r.leaders || "none"}`}
+        </p>
+      ))}
+    </div>
   );
 }
