@@ -269,6 +269,45 @@ describe("Raft specification and durable state", () => {
     await expect(node.read(view, { mode: "local" })).rejects.toThrow("stopped");
   });
 
+  it("bounds the replication pipeline and ignores out-of-order regressions", async () => {
+    const { node, config } = await createNode();
+    await node.forceElection();
+    for (let i = 1; i <= 5; i++) await node.appendLog(i);
+    config.network.pipelineDepth = 3;
+    expect(() => new RaftNode(config, new State())).toThrow("batch size");
+    config.network.batchSize = 2;
+    node.nextIndex.set("peer", 1);
+    const replies: Array<(ok: boolean) => void> = [];
+    const send = vi
+      .spyOn(node.network, "sendAppendEntries")
+      .mockImplementation(
+        (_, request) =>
+          new Promise((resolve) => {
+            replies.push((success) =>
+              resolve({
+                term: request.term,
+                success,
+                lastLogIndex: request.prevLogIndex + request.entries.length,
+              }),
+            );
+          }),
+      );
+    const done = node.replicateLogToPeer("peer");
+    expect(
+      send.mock.calls.map(([, r]) => r.entries.map((e) => e.index)),
+    ).toEqual([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ]);
+    replies[2]!(true);
+    replies[1]!(true);
+    replies[0]!(false);
+    await done;
+    expect(node.nextIndex.get("peer")).toBe(7);
+    expect(node.matchIndex.get("peer")).toBe(6);
+  });
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();

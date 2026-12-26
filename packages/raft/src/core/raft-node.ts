@@ -204,6 +204,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     for (const value of [
       config.network.batchSize,
       config.network.maxPendingEntries,
+      config.network.pipelineDepth,
       config.network.replicationTimeout,
     ]) {
       if (
@@ -212,6 +213,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       )
         throw new RaftValidationException("Invalid replication limit");
     }
+    if ((config.network.pipelineDepth ?? 1) > 1 && !config.network.batchSize)
+      throw new RaftValidationException(
+        "Replication pipeline requires a batch size",
+      );
     const priority = config.electionPriority ?? 0;
     if (!Number.isFinite(priority) || priority < 0 || priority > 1)
       throw new RaftValidationException(
@@ -1377,7 +1382,6 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async replicateToPeer(peerId: string): Promise<void> {
-    const term = this.currentTerm;
     const nextIndex = this.nextIndex.get(peerId) ?? this.log.getLastIndex() + 1;
 
     // If nextIndex is before the log's first index, follower needs a snapshot
@@ -1390,6 +1394,25 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       return;
     }
 
+    const { batchSize, pipelineDepth = 1 } = this.config.network;
+    const batches = [this.replicateBatch(peerId, nextIndex, true)];
+    if (batchSize) {
+      for (
+        let start = nextIndex + batchSize;
+        start <= this.log.getLastIndex() && batches.length < pipelineDepth;
+        start += batchSize
+      )
+        batches.push(this.replicateBatch(peerId, start, false));
+    }
+    await Promise.all(batches);
+  }
+
+  private async replicateBatch(
+    peerId: string,
+    nextIndex: number,
+    first: boolean,
+  ): Promise<void> {
+    const term = this.currentTerm;
     const prevLogIndex = nextIndex - 1;
     const prevLogTerm =
       prevLogIndex > 0
@@ -1429,12 +1452,20 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       if (response.term !== term) return;
       if (this.config.checkQuorum) this.contacts.set(peerId, started);
       if (response.success) {
+        if (
+          response.lastLogIndex !== prevLogIndex + entries.length ||
+          response.lastLogIndex < (this.matchIndex.get(peerId) ?? 0)
+        )
+          return;
         this.nextIndex.set(peerId, response.lastLogIndex + 1);
         this.matchIndex.set(peerId, response.lastLogIndex);
 
         // Leader advances its own commit index based on matchIndex from all (relevant) followers
         await this.advanceCommitIndex();
-      } else {
+      } else if (
+        first &&
+        (this.nextIndex.get(peerId) ?? nextIndex) === nextIndex
+      ) {
         this.nextIndex.set(peerId, this.log.retryIndex(nextIndex, response));
         // If it falls behind the first log index, the next attempt will send a snapshot.
         this.logger.info(

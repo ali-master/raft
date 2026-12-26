@@ -276,6 +276,7 @@ All intervals/timeouts below are **milliseconds**, except `redis.ttl`, which is 
 | `peers`                                                              | Unset                                                                  | Complete initial voting membership, including self. Keep the same list across nodes.                 |
 | `electionTimeout`                                                    | `[300, 500]`                                                           | Randomized election timeout range.                                                                   |
 | `heartbeatInterval`                                                  | `150`                                                                  | Leader heartbeat interval; keep below election timeout.                                              |
+| `network.pipelineDepth` | `1` | Maximum simultaneous batches per peer. Values above one require a batch size. |
 | `network.maxPendingEntries` | unset | Reject application writes when the unapplied log reaches the configured count. |
 | `electionPriority` | `0` | A value from 0 to 1 biases randomized election timeouts toward the lower bound. |
 | `checkQuorum` | `false` | Step down when recent voter contacts no longer form a quorum. |

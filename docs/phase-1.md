@@ -81,3 +81,11 @@ await node.read(() => counter.value, { mode: "bounded-stale", maxAgeMs: 200 })
 The default linearizable policy runs ReadIndex for each call. Local reads work on any running replica and may be stale. Bounded-stale reads are leader-only. They can reuse a successful confirmation from the same term and configuration while the elapsed monotonic time since the probe began is below the requested bound. Zero requires a fresh barrier. Only use this optimization where the monotonic timer advances reliably. It permits stale values during the window, including after an undetected partition.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "read consistency"`. It verifies role restrictions, callback results, barrier counts, expiry, invalid bounds and step-down.
+
+## Replication pipelining
+
+Set `network.batchSize` to an entry count and `network.pipelineDepth` to the number of concurrent requests per peer. Depth one retains sequential replication. A round sends consecutive slices of the retained log and waits for them before starting the next round. The leader checks confirmed boundaries, ignores late lower acknowledgements and permits backtracking only from the first still-current batch. Heartbeats and snapshot transfer remain single requests.
+
+Each in-flight Redis response uses a connection. Start with a low depth and monitor connections, replication lag and timeout rates. A follower can reject a speculative batch that arrives before its predecessor. The next round retries from the confirmed position.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t pipeline`. Three requests are held simultaneously, then acknowledged in reverse order with a late first-batch failure. The confirmed tail remains intact.
