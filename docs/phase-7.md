@@ -1,10 +1,10 @@
 # Phase 7 · Developer tools
 
-The ESM packages under `ecosystem/` are local Bun workspaces. Run `bun install --frozen-lockfile` at the root and build the workspace before testing. In each package run `bun run build` then `bun run test`. The checks import the public entry point and exercise emitted JavaScript. Use Node 22.22+ or Bun 1.5 as indicated. No registry publication is required.
+All 15 developer tools live alongside the core libraries under `packages/`. Bun discovers these workspaces through `packages/*`. Run `bun install --frozen-lockfile` at the root and build the workspace before testing. In each package run `bun run build` then `bun run test`. The checks import the public entry point and exercise emitted JavaScript. Use Node 22.22+ or Bun 1.5 as indicated. No registry publication is required.
 
 ## @usex/raft-cli
 
-Start the [local Observatory](phase-5.md) on a disposable cluster. Set `RAFT_URL` to its loopback origin if different from `http://127.0.0.1:3210`. Run `node ecosystem/cli/dist/cli.js status` for JSON or use the installed `raft` executable. Redirects and remote URLs are rejected. Only use this with a trusted local server.
+Start the [local Observatory](phase-5.md) on a disposable cluster. Set `RAFT_URL` to its loopback origin if different from `http://127.0.0.1:3210`. Run `node packages/cli/dist/cli.js status` for JSON or use the installed `raft` executable. Redirects and remote URLs are rejected. Only use this with a trusted local server.
 
 Commands that affect the session require a final `--confirm`. Use `raft transfer node-2 --confirm` or `raft snapshot --confirm`. The commands `start` and `stop` take a node ID. The commands `fail-leader` and `heal` act on the cluster. Server-side readiness, busy and observation-only checks still apply. On a timeout read status before retrying. The CLI test uses a loopback HTTP server. A live five-node smoke test also read status and created a snapshot.
 
@@ -60,7 +60,7 @@ The gauges raft.term, raft.commit.index and raft.apply.lag carry cluster and nod
 
 ## @usex/raft-mcp
 
-Configure an MCP host with command `node`, argument `/absolute/path/to/raft/ecosystem/mcp/dist/cli.js` and environment `RAFT_URL=http://127.0.0.1:3210`. The installed executable is `raft-mcp`. Use a trusted local Observatory and a trusted host. The server uses the official MCP SDK over stdio.
+Configure an MCP host with command `node`, argument `/absolute/path/to/raft/packages/mcp/dist/cli.js` and environment `RAFT_URL=http://127.0.0.1:3210`. The installed executable is `raft-mcp`. Use a trusted local Observatory and a trusted host. The server uses the official MCP SDK over stdio.
 
 - `raft_cluster_status` lists replicas, terms, roles and commit positions.
 - `raft_explain_election` reports visible leadership and candidates in the current sample. A sample cannot establish the history of a vote.
@@ -98,7 +98,7 @@ Save the JSON and open two comparable reports in Observatory. The runner records
 
 ## create-raft-app
 
-Run `node ecosystem/create-raft-app/dist/cli.js my-counter` from the built workspace or `create-raft-app my-counter` with the executable installed. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
+Run `node packages/create-raft-app/dist/cli.js my-counter` from the built workspace or `create-raft-app my-counter` with the executable installed. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
 
 Enter the project and run `bun start` twice with Node 22.22+ on PATH. The counter advances from 1 to 2 through a local SQLite database, Raft log and loopback TCP endpoint. Run only one process per directory. The starter is deliberately single-voter. The generator test creates a temporary app outside the workspace, rejects overwrite and verifies persistence across separate processes.
 
@@ -111,10 +111,10 @@ bun install --frozen-lockfile
 bun run build
 bun run test:types
 bun run lint
-node --test ecosystem/*/check.mjs
-node --test ecosystem/pack.mjs
+node --test packages/*/check.mjs
+node --test packages/pack.mjs
 ```
 
-The archive check packs core and the 15 ecosystem packages, creates a disposable external client and verifies ESM imports and TypeScript resolution with strict indexed access and exact optional properties. Before publication Bun needs overrides for the local @usex/raft and @usex/raft-cli archives in the consumer manifest. The test creates those overrides automatically. Registry access or a populated package cache is needed for third-party dependencies.
+The archive check packs core and the 15 developer packages, creates a disposable external client and verifies ESM imports and TypeScript resolution with strict indexed access and exact optional properties. Before publication Bun needs overrides for the local @usex/raft and @usex/raft-cli archives in the consumer manifest. The test creates those overrides automatically. Registry access or a populated package cache is needed for third-party dependencies.
 
-The final local checks passed 564 tests including 300 core checks plus the opt-in MinIO case, 82 Nest, 31 Nest playground, 70 KV, one SDK, 43 dashboard, 15 live command, two Grafana, two operator and 17 ecosystem checks. The Helm rendering checks, Prometheus alert fixtures, bounded TLC model, negative control, clean build, local Chromium check, CLI and stdio checks were separate. These checks cover local installations and disposable infrastructure. The packages have not been released.
+The final local checks passed 564 tests including 300 core checks plus the opt-in MinIO case, 82 Nest, 31 Nest playground, 70 KV, one SDK, 43 dashboard, 15 live command, two Grafana, two operator and 17 developer package checks. The Helm rendering checks, Prometheus alert fixtures, bounded TLC model, negative control, clean build, local Chromium check, CLI and stdio checks were separate. These checks cover local installations and disposable infrastructure. The packages have not been released.

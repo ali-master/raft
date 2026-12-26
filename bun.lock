@@ -27,18 +27,18 @@
         "vitest": "5.0.5",
       },
     },
-    "ecosystem/bench": {
+    "packages/bench": {
       "name": "@usex/raft-bench",
       "version": "0.0.0",
     },
-    "ecosystem/cli": {
+    "packages/cli": {
       "name": "@usex/raft-cli",
       "version": "0.0.0",
       "bin": {
         "raft": "dist/cli.js",
       },
     },
-    "ecosystem/create-raft-app": {
+    "packages/create-raft-app": {
       "name": "create-raft-app",
       "version": "0.0.0",
       "bin": {
@@ -48,7 +48,7 @@
         "@usex/raft": "workspace:^",
       },
     },
-    "ecosystem/elysia": {
+    "packages/elysia": {
       "name": "@usex/raft-elysia",
       "version": "0.0.0",
       "dependencies": {
@@ -61,7 +61,7 @@
         "elysia": "^1.4.0",
       },
     },
-    "ecosystem/fastify": {
+    "packages/fastify": {
       "name": "@usex/raft-fastify",
       "version": "0.0.0",
       "dependencies": {
@@ -75,7 +75,7 @@
         "fastify": "^5.0.0",
       },
     },
-    "ecosystem/hono": {
+    "packages/hono": {
       "name": "@usex/raft-hono",
       "version": "0.0.0",
       "dependencies": {
@@ -86,85 +86,6 @@
       },
       "peerDependencies": {
         "hono": "^4.0.0 || ^5.0.0",
-      },
-    },
-    "ecosystem/lock": {
-      "name": "@usex/raft-lock",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft": "workspace:^",
-      },
-    },
-    "ecosystem/mcp": {
-      "name": "@usex/raft-mcp",
-      "version": "0.0.0",
-      "bin": {
-        "raft-mcp": "dist/cli.js",
-      },
-      "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.3",
-        "@usex/raft-cli": "workspace:^",
-        "zod": "^4.6.7",
-      },
-    },
-    "ecosystem/otel": {
-      "name": "@usex/raft-otel",
-      "version": "0.0.0",
-      "dependencies": {
-        "@opentelemetry/api": "1.9.1",
-        "@usex/raft": "workspace:^",
-      },
-      "devDependencies": {
-        "@opentelemetry/sdk-metrics": "2.12.0",
-      },
-    },
-    "ecosystem/react": {
-      "name": "@usex/raft-react",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft-cli": "workspace:^",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "happy-dom": "21.0.4",
-        "react": "19.3.1",
-        "react-dom": "19.3.1",
-      },
-      "peerDependencies": {
-        "react": ">=18",
-      },
-    },
-    "ecosystem/scheduler": {
-      "name": "@usex/raft-scheduler",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft": "workspace:^",
-        "cron": "^4.4.0",
-      },
-    },
-    "ecosystem/storage-sqlite": {
-      "name": "@usex/raft-storage-sqlite",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft": "workspace:^",
-      },
-    },
-    "ecosystem/testing": {
-      "name": "@usex/raft-testing",
-      "version": "0.0.0",
-    },
-    "ecosystem/transport-grpc": {
-      "name": "@usex/raft-transport-grpc",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft": "workspace:^",
-      },
-    },
-    "ecosystem/transport-tcp": {
-      "name": "@usex/raft-transport-tcp",
-      "version": "0.0.0",
-      "dependencies": {
-        "@usex/raft": "workspace:^",
       },
     },
     "packages/kv-server": {
@@ -240,6 +161,25 @@
         "standard-version": "^9.5.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "vitest": "~5.0.5",
+      },
+    },
+    "packages/lock": {
+      "name": "@usex/raft-lock",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
+    "packages/mcp": {
+      "name": "@usex/raft-mcp",
+      "version": "0.0.0",
+      "bin": {
+        "raft-mcp": "dist/cli.js",
+      },
+      "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.3",
+        "@usex/raft-cli": "workspace:^",
+        "zod": "^4.6.7",
       },
     },
     "packages/nest": {
@@ -322,6 +262,17 @@
         "typescript": "npm:@typescript/typescript6@^6.0.2",
       },
     },
+    "packages/otel": {
+      "name": "@usex/raft-otel",
+      "version": "0.0.0",
+      "dependencies": {
+        "@opentelemetry/api": "1.9.1",
+        "@usex/raft": "workspace:^",
+      },
+      "devDependencies": {
+        "@opentelemetry/sdk-metrics": "2.12.0",
+      },
+    },
     "packages/raft": {
       "name": "@usex/raft",
       "version": "0.0.0",
@@ -389,6 +340,55 @@
         "@types/react-dom": "^19.3.0",
         "@types/ws": "^8.18.2",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
+      },
+    },
+    "packages/react": {
+      "name": "@usex/raft-react",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft-cli": "workspace:^",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "happy-dom": "21.0.4",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "peerDependencies": {
+        "react": ">=18",
+      },
+    },
+    "packages/scheduler": {
+      "name": "@usex/raft-scheduler",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+        "cron": "^4.4.0",
+      },
+    },
+    "packages/storage-sqlite": {
+      "name": "@usex/raft-storage-sqlite",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
+    "packages/testing": {
+      "name": "@usex/raft-testing",
+      "version": "0.0.0",
+    },
+    "packages/transport-grpc": {
+      "name": "@usex/raft-transport-grpc",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
+    "packages/transport-tcp": {
+      "name": "@usex/raft-transport-tcp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
       },
     },
   },
@@ -1639,41 +1639,41 @@
 
     "@usex/raft": ["@usex/raft@workspace:packages/raft"],
 
-    "@usex/raft-bench": ["@usex/raft-bench@workspace:ecosystem/bench"],
+    "@usex/raft-bench": ["@usex/raft-bench@workspace:packages/bench"],
 
-    "@usex/raft-cli": ["@usex/raft-cli@workspace:ecosystem/cli"],
+    "@usex/raft-cli": ["@usex/raft-cli@workspace:packages/cli"],
 
-    "@usex/raft-elysia": ["@usex/raft-elysia@workspace:ecosystem/elysia"],
+    "@usex/raft-elysia": ["@usex/raft-elysia@workspace:packages/elysia"],
 
-    "@usex/raft-fastify": ["@usex/raft-fastify@workspace:ecosystem/fastify"],
+    "@usex/raft-fastify": ["@usex/raft-fastify@workspace:packages/fastify"],
 
-    "@usex/raft-hono": ["@usex/raft-hono@workspace:ecosystem/hono"],
+    "@usex/raft-hono": ["@usex/raft-hono@workspace:packages/hono"],
 
     "@usex/raft-kv-server": ["@usex/raft-kv-server@workspace:packages/kv-server"],
 
-    "@usex/raft-lock": ["@usex/raft-lock@workspace:ecosystem/lock"],
+    "@usex/raft-lock": ["@usex/raft-lock@workspace:packages/lock"],
 
-    "@usex/raft-mcp": ["@usex/raft-mcp@workspace:ecosystem/mcp"],
+    "@usex/raft-mcp": ["@usex/raft-mcp@workspace:packages/mcp"],
 
     "@usex/raft-nestjs": ["@usex/raft-nestjs@workspace:packages/nest"],
 
     "@usex/raft-nestjs-playground": ["@usex/raft-nestjs-playground@workspace:packages/nest/playground"],
 
-    "@usex/raft-otel": ["@usex/raft-otel@workspace:ecosystem/otel"],
+    "@usex/raft-otel": ["@usex/raft-otel@workspace:packages/otel"],
 
     "@usex/raft-playground": ["@usex/raft-playground@workspace:packages/raft/playground"],
 
-    "@usex/raft-react": ["@usex/raft-react@workspace:ecosystem/react"],
+    "@usex/raft-react": ["@usex/raft-react@workspace:packages/react"],
 
-    "@usex/raft-scheduler": ["@usex/raft-scheduler@workspace:ecosystem/scheduler"],
+    "@usex/raft-scheduler": ["@usex/raft-scheduler@workspace:packages/scheduler"],
 
-    "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:ecosystem/storage-sqlite"],
+    "@usex/raft-storage-sqlite": ["@usex/raft-storage-sqlite@workspace:packages/storage-sqlite"],
 
-    "@usex/raft-testing": ["@usex/raft-testing@workspace:ecosystem/testing"],
+    "@usex/raft-testing": ["@usex/raft-testing@workspace:packages/testing"],
 
-    "@usex/raft-transport-grpc": ["@usex/raft-transport-grpc@workspace:ecosystem/transport-grpc"],
+    "@usex/raft-transport-grpc": ["@usex/raft-transport-grpc@workspace:packages/transport-grpc"],
 
-    "@usex/raft-transport-tcp": ["@usex/raft-transport-tcp@workspace:ecosystem/transport-tcp"],
+    "@usex/raft-transport-tcp": ["@usex/raft-transport-tcp@workspace:packages/transport-tcp"],
 
     "@vitest/coverage-istanbul": ["@vitest/coverage-istanbul@5.0.5", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.13", "@jridgewell/trace-mapping": "0.3.31", "@vitest/istanbul-lib-coverage": "^1.0.2", "@vitest/istanbul-lib-instrument": "^1.0.2", "@vitest/istanbul-lib-report": "^1.0.2", "@vitest/istanbul-lib-source-maps": "^1.0.2", "magicast": "^0.5.5", "obug": "^3.0.0", "tinyrainbow": "^3.2.0" }, "peerDependencies": { "vitest": "5.0.5" } }, "sha512-nmbE0+e1JSH9kYEoHGp/iKCQq6+TqwvQ4EcH2zKPULOIrY7rPHxDHsipYGGr+0xMDdzCy46F8zj3edz8dsqvdg=="],
 
@@ -2107,7 +2107,7 @@
 
     "crc32-stream": ["crc32-stream@6.0.0", "", { "dependencies": { "crc-32": "^1.2.0", "readable-stream": "^4.0.0" } }, "sha512-piICUB6ei4IlTv1+653yq5+KoqfBYmj9bw6LqXoOneTMDXk5nM1qt12mFW1caG3LlJXEKW1Bp0WggEmIfQB34g=="],
 
-    "create-raft-app": ["create-raft-app@workspace:ecosystem/create-raft-app"],
+    "create-raft-app": ["create-raft-app@workspace:packages/create-raft-app"],
 
     "cron": ["cron@4.4.0", "", { "dependencies": { "@types/luxon": "~3.7.0", "luxon": "~3.7.0" } }, "sha512-fkdfq+b+AHI4cKdhZlppHveI/mgz2qpiYxcm+t5E5TsxX7QrLS1VE0+7GENEk9z0EeGPcpSciGv6ez24duWhwQ=="],
 

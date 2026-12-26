@@ -1,13 +1,7 @@
 FROM oven/bun:1.4.3 AS base
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
-COPY ecosystem ./ecosystem
-COPY packages/raft/package.json ./packages/raft/
-COPY packages/nest/package.json ./packages/nest/
-COPY packages/kv-server/package.json ./packages/kv-server/
-COPY packages/kv-server-sdk/package.json ./packages/kv-server-sdk/
-COPY packages/raft/playground/package.json ./packages/raft/playground/
-COPY packages/nest/playground/package.json ./packages/nest/playground/
+COPY --parents packages/*/package.json packages/*/playground/package.json ./
 
 FROM base AS builder
 RUN bun install --frozen-lockfile

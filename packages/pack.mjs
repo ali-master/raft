@@ -1,35 +1,24 @@
 import { execFileSync } from "node:child_process";
 import {
-  existsSync,
+  globSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { it } from "node:test";
 
 it("installs all package archives and resolves their public ESM and TypeScript exports", () => {
   const cwd = mkdtempSync(join(tmpdir(), "raft-consumer-"));
   try {
-    const packages = [
-      "packages/raft",
-      ...readdirSync("ecosystem", { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isDirectory() &&
-            existsSync(join("ecosystem", entry.name, "package.json")),
-        )
-        .map((entry) => join("ecosystem", entry.name)),
-    ];
     const dependencies = {};
-    for (const dir of packages) {
-      const { name } = JSON.parse(
-        readFileSync(join(dir, "package.json"), "utf8"),
-      );
+    for (const manifest of globSync("packages/*/package.json")) {
+      const { name, type } = JSON.parse(readFileSync(manifest, "utf8"));
+      if (type !== "module") continue;
+      const dir = dirname(manifest);
       const file = `p${Object.keys(dependencies).length}.tgz`;
       execFileSync(
         "bun",

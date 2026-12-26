@@ -35,6 +35,10 @@ https://github.com/user-attachments/assets/c2b09429-cc3c-4879-89f8-ac24e7407cfc
 | [`@usex/raft-playground`](./packages/raft/playground/README.md)        | Bun observatory, command center, node metrics, CLI, and 14 scenarios                       | [Open the dashboard](./packages/raft/playground/README.md#raft-observatory)  |
 | [`@usex/raft-nestjs-playground`](./packages/nest/playground/README.md) | Integration demonstrations for cache, tasks, locks, games, monitoring, and adaptive timing | [Explore the scenarios](./packages/nest/playground/README.md#scenarios)      |
 
+The [developer tools](./docs/phase-7.md) also live in [packages/](./packages/). They include the [CLI](./packages/cli/), [MCP server](./packages/mcp/), [simulator](./packages/testing/), framework adapters and [app generator](./packages/create-raft-app/).
+
+Build both application images from the repository root with a Docker builder that supports `COPY --parents`. The Dockerfiles preserve the paths of `packages/*/package.json` and `packages/*/playground/package.json` for Bun's frozen install.
+
 ## Quick start
 
 Use **Bun 1.4.3 or later** and a disposable Redis instance. Run from the repository root:
@@ -102,6 +106,7 @@ bun run --cwd packages/kv-server test run
 bun run --cwd packages/nest/playground test
 bun run --cwd packages/raft/playground test:dashboard
 bun run --cwd packages/raft/playground test:commands
+node --test packages/*/check.mjs packages/pack.mjs
 ```
 
 The SDK needs generation before its build produces a client; its standalone test command currently permits zero tests. See its [README](./packages/kv-server-sdk/README.md).

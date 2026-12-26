@@ -28,7 +28,7 @@ export default antfu({
     "packages/nest/playground/**/*",
   ],
 }).append({
-  files: ["./packages/**/*.{ts,tsx}", "./ecosystem/**/*.{ts,tsx}"],
+  files: ["./packages/**/*.{ts,tsx}"],
   rules: {
     "no-console": "off",
     "ts/ban-ts-comment": "off",
