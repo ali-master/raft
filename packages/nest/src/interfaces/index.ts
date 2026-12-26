@@ -1,15 +1,18 @@
 import type { Type, ModuleMetadata } from "@nestjs/common";
-import type { RaftConfiguration } from "@usex/raft";
+import type { StateMachine, RaftConfiguration } from "@usex/raft";
 import type { RaftEventType } from "../constants";
 
 export interface RaftModuleOptions extends Partial<RaftConfiguration> {
   nodeId: string;
   clusterId: string;
+  stateMachine?: StateMachine;
   isGlobal?: boolean;
 }
 
-export interface RaftModuleAsyncOptions
-  extends Pick<ModuleMetadata, "imports"> {
+export interface RaftModuleAsyncOptions extends Pick<
+  ModuleMetadata,
+  "imports"
+> {
   isGlobal?: boolean;
   useClass?: Type<RaftOptionsFactory>;
   useExisting?: Type<RaftOptionsFactory>;

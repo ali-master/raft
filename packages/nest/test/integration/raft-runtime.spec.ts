@@ -29,10 +29,22 @@ describe("RaftService with a running node", () => {
       level: LogLevel.ERROR,
       enableConsole: false,
     };
+    const commands: unknown[] = [];
+    const stateMachine = {
+      async apply(command: unknown) {
+        commands.push(command);
+      },
+      async getSnapshotData() {
+        return Buffer.from(JSON.stringify(commands));
+      },
+      async applySnapshot(data: Buffer) {
+        commands.splice(0, commands.length, ...JSON.parse(data.toString()));
+      },
+    };
     let module: TestingModule | undefined;
     try {
       module = await Test.createTestingModule({
-        imports: [RaftModule.forRoot(config)],
+        imports: [RaftModule.forRoot({ ...config, stateMachine })],
       }).compile();
       await module.init();
       const service = module.get(RaftService);
@@ -42,6 +54,8 @@ describe("RaftService with a running node", () => {
       await service.forceElection();
       expect(service.getLeaderId()).toBe(node.getNodeId());
       await service.propose({ value: "persisted" });
+      expect(commands).toEqual([{ value: "persisted" }]);
+      expect(node.getConfiguration()).not.toHaveProperty("stateMachine");
       const committed = node.getCommitIndex();
       expect(node.getLastApplied()).toBe(committed);
       expect(node.getLog().getEntry(committed)?.commandPayload).toEqual({
@@ -59,6 +73,17 @@ describe("RaftService with a running node", () => {
       module = undefined;
       expect(node.isRunning()).toBe(false);
       await expect(service.propose("after-stop")).rejects.toThrow();
+
+      commands.length = 0;
+      module = await Test.createTestingModule({
+        imports: [
+          RaftModule.forRootAsync({
+            useFactory: () => ({ ...config, stateMachine }),
+          }),
+        ],
+      }).compile();
+      await module.init();
+      expect(commands).toEqual([{ value: "persisted" }]);
     } finally {
       await module?.close();
       await rm(dataDir, { recursive: true, force: true });

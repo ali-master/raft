@@ -81,3 +81,9 @@ Build with `bun run --cwd packages/raft build` and `bun run --cwd packages/nest 
 The core test fixture requires a disposable Redis container. Failed startup stops the suite before setting connection variables. A failed readiness probe disconnects and stops the container. A Docker port binding or Redis protocol error is an infrastructure failure. Inspect the container runtime before rerunning.
 
 Run `bun run --cwd packages/raft test run test/integration/redis-testcontainer.spec.ts test/integration/cluster.spec.ts` for fixture cleanup and real three-node cluster tests.
+
+## NestJS application state
+
+Pass a state machine through synchronous or asynchronous module options. The provider passes the object directly to the core engine and keeps it out of the node configuration. The [example module](../packages/nest/README.md#use-your-own-state-machine) injects state through a separate provider.
+
+Run `bun run --cwd packages/nest test run test/integration/raft-runtime.spec.ts`. The test writes through a synchronous module, snapshots, shuts down, clears application data and restores into a freshly initialized asynchronous module.

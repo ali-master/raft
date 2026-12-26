@@ -367,21 +367,15 @@ Advanced metadata exports are `RAFT_EVENT_METADATA`, `RAFT_METADATA`, `RaftEvent
 
 ## Use your own state machine
 
-`forRoot` currently has no `stateMachine` option. For application data, the following **alternative module** wires the public engine/node tokens explicitly. Use it instead of `RaftModule.forRoot()` in this example. It exposes `RaftService` and supports `@InjectRaftNode()` without relying on event decorators.
+Pass a `StateMachine` instance through `RaftModule.forRoot({ ...config, stateMachine })` or return it from the `forRootAsync` factory. The engine awaits `apply` for committed commands, captures bytes with `getSnapshotData` and restores them through `applySnapshot`. Omitting the option preserves the default no-op behavior. Each node needs independent state.
 
 Save as `data-module.ts`:
 
 ```typescript
 import "reflect-metadata";
-import {
-  Inject,
-  Injectable,
-  Module,
-  type OnApplicationBootstrap,
-  type OnApplicationShutdown,
-} from "@nestjs/common";
+import { Injectable, Module } from "@nestjs/common";
 import { RaftEngine, type StateMachine } from "@usex/raft";
-import { RAFT_ENGINE, RAFT_NODE, RaftService } from "@usex/raft-nestjs";
+import { RaftModule } from "@usex/raft-nestjs";
 
 @Injectable()
 export class Values implements StateMachine {
@@ -425,47 +419,33 @@ export class Values implements StateMachine {
   }
 }
 
+@Module({ providers: [Values], exports: [Values] })
+class ValuesModule {}
+
 @Module({
-  providers: [
-    Values,
-    { provide: RAFT_ENGINE, useFactory: () => new RaftEngine() },
-    {
-      provide: RAFT_NODE,
-      inject: [RAFT_ENGINE, Values],
-      useFactory: (engine: RaftEngine, state: Values) => {
-        const config = RaftEngine.createDefaultConfiguration(
-          "data-1",
-          "nest-data",
-        );
-        config.redis = {
-          ...config.redis,
-          host: process.env.REDIS_HOST ?? "127.0.0.1",
-          port: Number(process.env.REDIS_PORT ?? 6389),
-          keyPrefix: "raft:nest-data:",
+  imports: [
+    ValuesModule,
+    RaftModule.forRootAsync({
+      imports: [ValuesModule],
+      inject: [Values],
+      useFactory: (stateMachine: Values) => {
+        const config = RaftEngine.createDefaultConfiguration("data-1", "nest-data");
+        return {
+          ...config,
+          stateMachine,
+          redis: {
+            ...config.redis,
+            host: process.env.REDIS_HOST ?? "127.0.0.1",
+            port: Number(process.env.REDIS_PORT ?? 6389),
+            keyPrefix: "raft:nest-data:",
+          },
+          persistence: { ...config.persistence, dataDir: "./data/nest-data/data-1" },
         };
-        config.voting = { ...config.voting, enableWeighting: false };
-        config.persistence = {
-          ...config.persistence,
-          dataDir: "./data/nest-data/data-1",
-        };
-        return engine.createNode(config, state);
       },
-    },
-    RaftService,
+    }),
   ],
-  exports: [RaftService, Values, RAFT_NODE],
 })
-export class DataModule
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
-  constructor(@Inject(RAFT_ENGINE) private readonly engine: RaftEngine) {}
-  async onApplicationBootstrap() {
-    await this.engine.startNode("data-1");
-  }
-  async onApplicationShutdown() {
-    await this.engine.stopAllNodes();
-  }
-}
+export class DataModule {}
 ```
 
 Save this runner alongside it as `data-main.ts`:
@@ -500,7 +480,7 @@ try {
 
 Run `REDIS_PORT=6389 bun data-main.ts` with the same Redis instance used in the quick start. Explicit injection tokens make this example usable with direct Bun execution.
 
-This module registers only the providers it uses; it does not register the adaptive service or the automatic decorator scanner. For multiple replicas, create the same deterministic state machine on each node with independent local application state. A local read is not a linearizable cluster read.
+For multiple replicas, create the same deterministic state machine on each node with independent local application state. A local read is not a linearizable cluster read.
 
 ## AdaptiveConsensusService
 

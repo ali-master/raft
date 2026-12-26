@@ -15,15 +15,17 @@ export const raftNodeProvider: Provider = {
       options.clusterId,
     );
 
-    // Merge with user options
+    const { stateMachine, ...configuration } = options;
     const finalConfig = {
       ...config,
-      ...options,
+      ...configuration,
       nodeId: options.nodeId,
       clusterId: options.clusterId,
     };
 
-    return engine.createNode(finalConfig);
+    return stateMachine
+      ? engine.createNode(finalConfig, stateMachine)
+      : engine.createNode(finalConfig);
   },
   inject: [RAFT_ENGINE, RAFT_MODULE_OPTIONS],
 };
