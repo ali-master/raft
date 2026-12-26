@@ -112,3 +112,9 @@ Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts tes
 ## Prometheus role series
 
 Enable `metrics.enablePrometheus` and serve `await node.getPrometheusMetrics()` from a private scrape endpoint per node. The state gauge exports one current role per node and cluster. Values are 0 for follower, 1 for candidate and 2 for leader. A role change removes the previous label set on the next metrics update. Run `bun run --cwd packages/raft test run test/monitoring` to verify that demoting a node leaves another cluster with the same node ID untouched.
+
+## Grafana dashboard
+
+Import [grafana.json](../ops/monitoring/grafana.json) into Grafana. Select a Prometheus source and cluster. Use unique cluster IDs per source, one scrape target per node and a scrape interval of 15 seconds or less. The dashboard shows roles, terms, commit indexes, log lengths, election rate, Redis RPC latency, CPU and memory. The histogram panel requires Redis RPC observations. Empty series indicate missing samples. Graphs of older roles naturally retain the historical samples.
+
+Run `RAFT_TEST_GRAFANA=1 bun test ops/monitoring/grafana.test.ts` with Docker. The test compares query names with the library registry and imports and reads back eight panels from Grafana 12.3.0. All eight queries also passed a Prometheus 3.8 syntax check with a sample cluster. No live production datasource was used.
