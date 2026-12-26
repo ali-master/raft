@@ -178,10 +178,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
             this.votedFor = recovered.votedFor;
           } else if (recovered.term === this.currentTerm) {
             if (
-              this.votedFor && recovered.votedFor &&
+              this.votedFor &&
+              recovered.votedFor &&
               this.votedFor !== recovered.votedFor
             ) {
-              throw new RaftStorageException("Conflicting votes in Redis and WAL");
+              throw new RaftStorageException(
+                "Conflicting votes in Redis and WAL",
+              );
             }
             this.votedFor ??= recovered.votedFor;
           }
@@ -1069,51 +1072,34 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async loadPersistedState(): Promise<void> {
-    try {
-      const stateKey = `${this.config.redis.keyPrefix ?? ""}${this.config.nodeId}:state`;
-      const stateData = await this.storage.get(stateKey);
+    const key = `${this.config.redis.keyPrefix ?? ""}${this.config.nodeId}:state`;
+    const data = await this.storage.get(key);
+    this.activeConfiguration = { newPeers: this.config.peers ?? [] };
+    if (data === null) return;
 
-      if (stateData) {
-        const state = JSON.parse(stateData);
-        this.currentTerm = state.currentTerm || 0;
-        this.votedFor = state.votedFor || null;
-        this.commitIndex = state.commitIndex || 0;
-        this.lastApplied = state.lastApplied || 0;
-        if (state.activeConfiguration) {
-          this.activeConfiguration = state.activeConfiguration;
-          this.logger.info("Loaded activeConfiguration from persisted state", {
-            config: this.activeConfiguration,
-          });
-        } else {
-          // Initialize if not found in persisted state (e.g. older version or fresh start)
-          this.activeConfiguration = { newPeers: this.config.peers || [] };
-          if (this.activeConfiguration.newPeers.length === 0) {
-            // If config.peers is also empty, this will be populated by peerDiscovery later in start()
-            this.logger.info(
-              "No activeConfiguration in persisted state, initialized to empty/config peers.",
-              { peers: this.config.peers },
-            );
-          }
-        }
-      } else {
-        // Default initialization if no state is persisted (e.g. very first start)
-        this.activeConfiguration = { newPeers: this.config.peers || [] };
-        this.logger.info(
-          "No persisted state found, initialized activeConfiguration based on config.peers.",
-          { peers: this.config.peers },
-        );
-      }
-    } catch (error) {
-      this.logger.warn("Failed to load persisted state", {
-        error,
-        nodeId: this.config.nodeId,
-      });
-      // Ensure clean state on error
-      this.currentTerm = 0;
-      this.votedFor = null;
-      this.commitIndex = 0;
-      this.lastApplied = 0;
+    const state = JSON.parse(data);
+    const validPeers = (peers: unknown) =>
+      Array.isArray(peers) &&
+      peers.every((id) => typeof id === "string" && id.length > 0);
+    const config = state?.activeConfiguration;
+    if (
+      !state ||
+      ![state.currentTerm, state.commitIndex, state.lastApplied].every(
+        (value) => Number.isSafeInteger(value) && value >= 0,
+      ) ||
+      state.lastApplied > state.commitIndex ||
+      (state.votedFor !== null &&
+        (typeof state.votedFor !== "string" || !state.votedFor)) ||
+      (config !== undefined &&
+        (!validPeers(config?.newPeers) ||
+          (config.oldPeers !== undefined && !validPeers(config.oldPeers))))
+    ) {
+      throw new RaftStorageException("Invalid persisted Raft state");
     }
+    this.currentTerm = state.currentTerm;
+    this.votedFor = state.votedFor;
+    this.commitIndex = state.commitIndex;
+    if (config) this.activeConfiguration = config;
   }
 
   private async persistState(): Promise<void> {

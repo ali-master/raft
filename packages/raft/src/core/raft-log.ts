@@ -322,9 +322,8 @@ export class RaftLog<TCommand = unknown> {
       const entries: LogEntry[] = [];
       for (const key of keys) {
         const data = await this.storage.get(key);
-        if (data) {
-          entries.push(JSON.parse(data));
-        }
+        if (data === null) throw new Error(`Missing log entry: ${key}`);
+        entries.push(JSON.parse(data));
       }
 
       this.entries = entries.sort(
@@ -340,8 +339,7 @@ export class RaftLog<TCommand = unknown> {
         stack: error instanceof Error ? error.stack : undefined,
         nodeId: this.nodeId,
       });
-      // Don't throw on storage errors during loading - just log and continue with empty log
-      this.entries = [];
+      throw error;
     }
   }
 

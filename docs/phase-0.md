@@ -15,3 +15,9 @@ Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integr
 Startup uses the highest recorded term and commit index from Redis and the local WAL. A vote belongs only to its own term. Conflicting votes in the same term stop startup. The node replays committed entries into the state machine before elections begin. Preserve the node's original data directory and identity. An empty WAL cannot reconstruct missing entries.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "recovers term"`. After a clean stop the fixture deletes only its Redis keys, restarts from disk, checks application replay and rejects a second vote in term 7.
+
+## R3 — Startup validation
+
+Only a missing Redis state key allows initial boot without Redis hard state. Empty or malformed JSON, invalid counters, malformed votes and invalid peer lists stop startup. Redis log reads and WAL recovery errors propagate to the caller. Keep the failed node offline, preserve the original files and repair the backing store or restore a consistent backup before retrying.
+
+Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts -t "rejects corrupt|loadFromStorage"` for malformed state, normal log loading and failure propagation.

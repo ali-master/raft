@@ -115,17 +115,20 @@ describe("Raft specification and durable state", () => {
     ).toBe(false);
   });
 
-  it("rejects corrupt persisted state instead of starting a new term history", async () => {
-    const { node, config } = await createNode();
-    await node.stop();
-    await getGlobalRedisContext().redis.set(
-      `${config.redis.keyPrefix}${config.nodeId}:state`,
-      "invalid-json",
-    );
-    const replacement = new RaftNode(config, new State());
-    nodes.push(replacement);
-    await expect(replacement.start()).rejects.toThrow();
-  });
+  it.each(["invalid-json", "", "{}", '{"currentTerm":-1}'])(
+    "rejects corrupt persisted state %j",
+    async (data) => {
+      const { node, config } = await createNode();
+      await node.stop();
+      await getGlobalRedisContext().redis.set(
+        `${config.redis.keyPrefix}${config.nodeId}:state`,
+        data,
+      );
+      const replacement = new RaftNode(config, new State());
+      nodes.push(replacement);
+      await expect(replacement.start()).rejects.toThrow();
+    },
+  );
 
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();

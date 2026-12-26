@@ -314,9 +314,7 @@ describe("raftLog", () => {
     it("should handle storage errors", async () => {
       mockRedis.keys.mockRejectedValue(new Error("Storage error"));
 
-      await raftLog.loadFromStorage();
-      expect(raftLog.getLength()).toBe(0);
-      // Error handling is tested by verifying the log remains empty
+      await expect(raftLog.loadFromStorage()).rejects.toThrow("Storage error");
     });
   });
 
