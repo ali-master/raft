@@ -4,6 +4,7 @@ import type {
   OnApplicationBootstrap,
   DynamicModule,
 } from "@nestjs/common";
+import { DistributedCronRegistry } from "../distributed-cron";
 import { Module, Inject } from "@nestjs/common";
 import { DiscoveryModule } from "@nestjs/core";
 import { ConfigModule } from "@nestjs/config";
@@ -51,6 +52,7 @@ export class RaftModule
       raftNodeProvider,
       raftEventBusProvider,
       raftEventHandlerProvider,
+      DistributedCronRegistry,
       RaftService,
       RaftCoordination,
       AdaptiveConsensusService,
@@ -85,6 +87,7 @@ export class RaftModule
       raftNodeProvider,
       raftEventBusProvider,
       raftEventHandlerProvider,
+      DistributedCronRegistry,
       RaftService,
       RaftCoordination,
       AdaptiveConsensusService,

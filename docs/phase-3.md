@@ -85,3 +85,19 @@ On the leader call `await service.runScheduled("reconcile", scheduledUnixMs, wor
 A crash between claim and execution can skip work. Distinct slots may overlap. Retain the job name across restarts, protect external effects with idempotency keys and add a lock when overlap would be unsafe. Use a durable application queue if missed work must be retried.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "scheduled slots"` for racing claims, term change, failure and checkpoint persistence.
+
+## Distributed cron
+
+Register the same singleton provider on every replica with `CoordinationStateMachine` enabled. The module discovers decorated methods during application bootstrap and closes timers at destruction. Provide a stable, cluster-wide name. The default derives from the class and method names. Duplicate local names reject startup. Use identical schedules, time zones and synchronized clocks across replicas.
+
+```ts
+@DistributedCron("0 */5 * * * *", { name: "reconcile", timeZone: "UTC" })
+@DistributedLock("reconcile", { ttl: 30_000 })
+async reconcile() {
+  await this.worker.process(this.coordination.currentFence("reconcile"));
+}
+```
+
+The scheduler uses the cron library and defaults to UTC. The local leader claims the scheduled timestamp through Raft before invocation. Overlapping ticks on the same instance are skipped. The lock protects against overlap between instances while it remains live. An unsuccessful, missed or interrupted slot is not automatically retried. See the scheduling and fencing restrictions above.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "cron"` for real timers on leader and follower, lock composition, duplicate names and shutdown.

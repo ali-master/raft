@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@usex/raft": "workspace:^",
+    "cron": "^4.4.0",
     "eventemitter3": "^5.0.4"
   },
   "devDependencies": {

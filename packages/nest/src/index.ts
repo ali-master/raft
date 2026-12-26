@@ -6,6 +6,8 @@ export * from "./constants";
 // Decorators
 export * from "./decorators";
 
+export { DistributedCron } from "./distributed-cron";
+
 // Interfaces
 export * from "./interfaces";
 
@@ -25,7 +27,6 @@ export { createRaftTestCluster } from "./testing";
 
 // Utils
 export * from "./utils";
-
 // Re-export essential types from raft
 export {
   LogLevel,

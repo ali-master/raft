@@ -1,8 +1,11 @@
+import { DiscoveryModule } from "@nestjs/core";
+import { DistributedCronRegistry } from "../src/distributed-cron";
 import { Test } from "@nestjs/testing";
 import { vi, it, expect } from "vitest";
 import {
   RaftCoordination,
   DistributedLock,
+  DistributedCron,
   createRaftTestCluster,
   CoordinationStateMachine,
 } from "../src";
@@ -192,6 +195,67 @@ it("deduplicates scheduled slots across contenders, leadership changes and job e
     const bytes = await machines[1]!.getSnapshotData();
     await copy.applySnapshot(bytes);
     expect(await copy.getSnapshotData()).toEqual(bytes);
+  } finally {
+    await cluster.close();
+  }
+});
+it("runs a cron job with a lock on the leader and stops the timer with Nest", async () => {
+  const { cluster, services } = await setup();
+  const calls: number[] = [];
+  const apps: Array<{ close: () => Promise<void> }> = [];
+  try {
+    for (const i of [1, 0]) {
+      class Job {
+        @DistributedCron("* * * * * *", { name: "sync" })
+        @DistributedLock("sync", { ttl: 5000 })
+        async tick() {
+          calls.push(i);
+        }
+      }
+      const app = await Test.createTestingModule({
+        imports: [DiscoveryModule],
+        providers: [
+          DistributedCronRegistry,
+          cluster.provider(i),
+          { provide: RaftCoordination, useValue: services[i] },
+          Job,
+        ],
+      }).compile();
+      apps.push(app);
+      await app.init();
+    }
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), {
+      timeout: 3200,
+    });
+    expect(calls.every((i) => i === 0)).toBe(true);
+  } finally {
+    for (const app of apps) await app.close();
+    await cluster.close();
+  }
+  const count = calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(calls).toHaveLength(count);
+});
+
+it("rejects duplicate cron names before activating timers", async () => {
+  const { cluster, service } = await setup();
+  class Duplicate {
+    @DistributedCron("* * * * * *", { name: "same" })
+    one() {}
+    @DistributedCron("* * * * * *", { name: "same" })
+    two() {}
+  }
+  const app = await Test.createTestingModule({
+    imports: [DiscoveryModule],
+    providers: [
+      DistributedCronRegistry,
+      cluster.provider(),
+      { provide: RaftCoordination, useValue: service },
+      Duplicate,
+    ],
+  }).compile();
+  try {
+    await expect(app.init()).rejects.toThrow("Duplicate distributed job");
   } finally {
     await cluster.close();
   }
