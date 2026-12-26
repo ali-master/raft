@@ -39,3 +39,11 @@ Run `bun run --cwd packages/nest test run test/test-cluster.spec.ts` to check in
 Use `@Replicated() async increment(by: number) { return { op: "increment", by }; }` on a pure async method. The wrapper requires a running local leader before calling the builder, rejects a missing command or term change and returns the command after `appendLog` succeeds. The configured state machine validates and applies that JSON-compatible command on each replica. Keep mutation and I/O out of the builder. A timeout can leave the outcome unknown. Include an application request ID and deduplicate retries.
 
 Run `bun run --cwd packages/nest test run test/execution.spec.ts` for follower rejection and one application on each of three nodes.
+
+## Atomic transactions
+
+Use `@RaftTransaction() async transfer() { return [debit, credit]; }` with a state machine that treats an entire array as one atomic command. The decorator rejects empty batches and appends exactly one entry. A compatible implementation is `new AtomicStateMachine(initial, (draft, command) => { /* mutate draft */ return true; }, validateCommand)`. Supply an independent instance on each replica.
+
+The synchronous reducer returns false for a business rejection. The whole draft is then discarded and the committed entry becomes a deterministic no-op. The method returns the committed batch in either case. If callers need the business outcome, keep request IDs and outcomes in a custom machine. Optional stateless validation can throw before append. Reducers must be deterministic and total on valid inputs. Use only JSON-safe data and no external side effects. Views are defensive copies. Snapshots contain the JSON state. This helper copies the full state per batch and does not coordinate transactions across groups.
+
+Run `bun run --cwd packages/nest test run test/transaction.spec.ts` for preflight rejection, rollback, one index per batch, replica convergence and recovery.

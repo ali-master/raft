@@ -61,6 +61,12 @@ export function RequireQuorum(): MethodDecorator {
   });
 }
 export function Replicated(): MethodDecorator {
+  return replicate(false);
+}
+export function RaftTransaction(): MethodDecorator {
+  return replicate(true);
+}
+function replicate(transaction: boolean): MethodDecorator {
   return intercept(async (node, invoke) => {
     if (!node.isRunning() || node.getState() !== RaftState.LEADER)
       throw new ServiceUnavailableException("Running Raft leader required");
@@ -70,6 +76,8 @@ export function Replicated(): MethodDecorator {
       throw new TypeError("Missing replicated command");
     if (node.getCurrentTerm() !== term)
       throw new ServiceUnavailableException("Leadership changed");
+    if (transaction && (!Array.isArray(command) || !command.length))
+      throw new TypeError("Expected a nonempty command array");
     await node.appendLog(command);
     return command;
   });

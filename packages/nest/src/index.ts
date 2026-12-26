@@ -1,3 +1,5 @@
+export { AtomicStateMachine } from "./atomic-state-machine";
+
 // Constants
 export * from "./constants";
 
@@ -32,7 +34,6 @@ export {
   RaftEventType,
   RaftState,
 } from "@usex/raft";
-
 // Re-export as a different name to avoid conflict with decorator
 export { RaftNode as RaftNodeClass } from "@usex/raft";
 export type { RaftConfiguration } from "@usex/raft";
