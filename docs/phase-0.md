@@ -75,3 +75,9 @@ Run `bun run --cwd packages/raft test run test/persistence/ test/core/raft-log.s
 Nest binds providers and controllers at module initialization and removes the event listener at shutdown. The bridge sends the structured core envelope to handlers registered for its type. OnLogCommitted observes LOG_APPLIED, including replay. OnLogReplicated observes the original append-time notification. Observer side effects must tolerate replay. See the [Nest event reference](../packages/nest/README.md#events-and-decorators).
 
 Build with `bun run --cwd packages/raft build` and `bun run --cwd packages/nest build`. Run `bun run --cwd packages/nest test run` and `bun run --cwd packages/nest/playground test -t "delivers actual"`. The integration probe observes an election and exactly one new application event for its proposed command.
+
+## Test isolation
+
+The core test fixture requires a disposable Redis container. Failed startup stops the suite before setting connection variables. A failed readiness probe disconnects and stops the container. A Docker port binding or Redis protocol error is an infrastructure failure. Inspect the container runtime before rerunning.
+
+Run `bun run --cwd packages/raft test run test/integration/redis-testcontainer.spec.ts test/integration/cluster.spec.ts` for fixture cleanup and real three-node cluster tests.

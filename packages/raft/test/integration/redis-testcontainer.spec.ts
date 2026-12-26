@@ -1,5 +1,14 @@
-import { it, expect, describe, beforeEach, beforeAll, afterAll } from "vitest";
-import type Redis from "ioredis";
+import {
+  vi,
+  it,
+  expect,
+  describe,
+  beforeEach,
+  beforeAll,
+  afterAll,
+} from "vitest";
+import Redis from "ioredis";
+import { RedisContainer } from "@testcontainers/redis";
 import {
   teardownRedisContainer,
   setupRedisContainer,
@@ -7,6 +16,26 @@ import {
 import type { RedisTestContext } from "../shared/testcontainers";
 
 describe("redis container integration", { timeout: 60_000 }, () => {
+  it("stops the disposable container when Redis readiness fails", async () => {
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const started = { getConnectionUrl: () => "redis://127.0.0.1:1", stop };
+    const start = vi
+      .spyOn(RedisContainer.prototype, "start")
+      .mockResolvedValueOnce(
+        started as unknown as RedisTestContext["container"],
+      );
+    const ping = vi
+      .spyOn(Redis.prototype, "ping")
+      .mockRejectedValueOnce(new Error("not ready"));
+    try {
+      await expect(setupRedisContainer()).rejects.toThrow("not ready");
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      start.mockRestore();
+      ping.mockRestore();
+    }
+  });
+
   describe("basic redis operations", () => {
     let redisContext: RedisTestContext;
     let redis: Redis;

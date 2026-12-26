@@ -12,35 +12,11 @@ export async function setupGlobalRedis(): Promise<RedisTestContext> {
   if (!globalRedisContext) {
     console.log("Setting up global Redis container for tests...");
 
-    try {
-      globalRedisContext = await setupRedisContainer();
-
-      // Set environment variables for the Redis connection
-      const host = globalRedisContext.container.getHost();
-      const port = globalRedisContext.container.getMappedPort(6379);
-
-      process.env.REDIS_HOST = host;
-      process.env.REDIS_PORT = port.toString();
-
-      console.log(`Redis container started at ${host}:${port}`);
-    } catch (error) {
-      console.warn(
-        "Failed to setup Redis container:",
-        (error as Error).message,
-      );
-
-      // Set up minimal mock for unit tests that don't actually need Redis
-      process.env.REDIS_HOST = "localhost";
-      process.env.REDIS_PORT = "6379";
-
-      globalRedisContext = {
-        redis: null as any,
-        container: null as any,
-        connectionString: null as any,
-      };
-
-      console.log("Using mock Redis configuration for unit tests");
-    }
+    globalRedisContext = await setupRedisContainer();
+    process.env.REDIS_HOST = globalRedisContext.container.getHost();
+    process.env.REDIS_PORT = String(
+      globalRedisContext.container.getMappedPort(6379),
+    );
   }
   return globalRedisContext;
 }

@@ -44,8 +44,13 @@ export async function setupRedisContainer(options?: {
       connectTimeout: 10000,
     });
 
-    // Wait for Redis to be ready
-    await redis.ping();
+    try {
+      await redis.ping();
+    } catch (error) {
+      redis.disconnect();
+      await startedContainer.stop();
+      throw error;
+    }
     console.log("Redis is ready");
 
     return {
