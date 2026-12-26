@@ -170,6 +170,14 @@ export class PlaygroundDashboard {
   }
 
   private readNodes() {
+    // Compare payloads within one frame without exposing their checksums.
+    const variants = new Map<number, Map<string, number>>();
+    function variant(index: number, checksum: string) {
+      const row = variants.get(index) ?? new Map<string, number>();
+      variants.set(index, row);
+      if (!row.has(checksum)) row.set(checksum, row.size + 1);
+      return row.get(checksum)!;
+    }
     return this.manager
       .getAllNodes()
       .map(({ nodeId, node, stateMachine, weight, config }) => {
@@ -203,6 +211,7 @@ export class PlaygroundDashboard {
               index: entry.index,
               term: entry.term,
               type: entry.commandType,
+              variant: variant(entry.index, entry.checksum),
             })),
         };
       });

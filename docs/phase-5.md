@@ -10,3 +10,7 @@ Drag **Time travel** left to inspect an earlier cluster state. Return to live wi
 ## Election replay
 
 Open **Election replay**, choose **First**, then step through vote requests, responses and role transitions. **Follow latest** resumes tracking. Selection uses the event ID, so new arrivals leave the selected step in place until it expires. For a stable feed use time travel first. Sequence is the dashboard's observation order. Missing events or votes outside the retained feed cannot be inferred. The election replay test checks ordering across terms, heartbeat exclusion and preservation of the live feed.
+
+## Log comparison
+
+Expand **Log comparison** to align the last 16 entries per node by index. **Differs** marks differing terms, command types or payload checksum groups. Variant numbers are temporary, local to one row of one frame. A difference in uncommitted entries can be normal during an election. **Behind** means the node's tail is below the index. **Compacted** means its log starts later. **Outside window** means no entry was sampled at that index. The log diff test covers all three cases and differing variants. This view does not prove payload integrity.

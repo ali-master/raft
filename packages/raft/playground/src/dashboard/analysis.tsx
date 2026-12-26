@@ -1,7 +1,7 @@
+import { logDiff, electionSteps, describeEvent  } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
-import { electionSteps, describeEvent } from "./model";
 import { Button } from "./components/ui/button";
 
 function ElectionReplay({ events }: { events: ObservatoryEvent[] }) {
@@ -65,6 +65,7 @@ function ElectionReplay({ events }: { events: ObservatoryEvent[] }) {
 }
 
 export function Analysis({
+  state,
   events,
 }: {
   state: DashboardState;
@@ -81,6 +82,44 @@ export function Analysis({
         </summary>
         <div className="pt-4">
           <ElectionReplay events={events} />
+        </div>
+      </details>
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">Log comparison</summary>
+        <div className="pt-4">
+          <div className="overflow-auto max-h-80">
+            <table className="w-full text-left mono whitespace-nowrap">
+              <thead>
+                <tr>
+                  <th>Index</th>
+                  {state.nodes.map((n) => (
+                    <th key={n.id}>{n.id}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {logDiff(state.nodes).map((row) => (
+                  <tr
+                    key={row.index}
+                    className={row.conflict ? "text-destructive" : ""}
+                  >
+                    <th>
+                      #{row.index} {row.conflict && "Differs"}
+                    </th>
+                    {row.cells.map((cell, i) => (
+                      <td key={state.nodes[i].id} className="py-2 pr-4">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-muted-foreground">
+            Last 16 entries per node · term, command type and payload variant at
+            each index
+          </p>
         </div>
       </details>
     </section>

@@ -1,4 +1,4 @@
-import { sampleHistory, quorumFor, positions, inspectFrame, electionSteps, describeEvent  } from "./model";
+import { sampleHistory, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent   } from "./model";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -354,4 +354,14 @@ test("election replay orders vote packets and transitions by sequence across ter
   const feed = journal.history.slice().reverse();
   expect(electionSteps(feed).map(step=>step.id)).toEqual([1,3,4,5,6]);
   expect(feed[0].id).toBe(6);
+});
+
+test("log diff separates payload conflicts, lag, compaction and unknown history", () => {
+  const entry = {index:2,term:3,type:"APPLICATION" as DashboardNode["log"][number]["type"], variant:1};
+  const a = {...node("a"), log:[entry]};
+  const b = {...node("b"), log:[{...entry,variant:2}]};
+  const rows = logDiff([a,b,{...node("c"),lastLogIndex:1},{...node("d"),firstLogIndex:3},node("e")]);
+  expect(rows[0].conflict).toBe(true);
+  expect(rows[0].cells.slice(2)).toEqual(["Behind","Compacted","Outside window"]);
+  expect(logDiff([a,a])[0].conflict).toBe(false);
 });

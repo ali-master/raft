@@ -140,3 +140,25 @@ export function electionSteps(events: ObservatoryEvent[]) {
     )
     .sort((a, b) => a.id - b.id);
 }
+
+export function logDiff(nodes: DashboardNode[]) {
+  const indexes = new Set(
+    nodes.flatMap((node) => node.log.map((entry) => entry.index)),
+  );
+  return [...indexes]
+    .sort((a, b) => b - a)
+    .map((index) => {
+      const versions = new Set<string>();
+      const cells = nodes.map((node) => {
+        const entry = node.log.find((item) => item.index === index);
+        if (!entry) {
+          if (index > node.lastLogIndex) return "Behind";
+          return index < node.firstLogIndex ? "Compacted" : "Outside window";
+        }
+        const version = `T${entry.term} · ${entry.type} · v${entry.variant}`;
+        versions.add(version);
+        return version;
+      });
+      return { index, cells, conflict: versions.size > 1 };
+    });
+}
