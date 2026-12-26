@@ -7,3 +7,9 @@ KV revisions start at zero. Each applied SET or DELETE advances the local KV rev
 Snapshot format 2 includes live fields, version chains and the revision. The machine verifies that current Redis data agrees with history before export and validates the incoming chains before replacing the hash. Version 1 snapshots load as a revision-zero baseline. Old binaries cannot read version 2. Upgrade the whole group with writes stopped and matching backups. Replicas starting with different legacy checkpoint boundaries must use a common baseline before treating revision numbers as interchangeable.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` with Docker. It checks encrypted history, deletion and recreation, divergent data, corrupted metadata and legacy snapshots.
+
+## Revision history
+
+Use `GET /kv/{key}/history` for the serving node's local KV revision and ordered changes to a key. For example, `{"revision":7,"versions":[{"revision":2,"deleted":false},{"revision":6,"deleted":true}]}` means the key was last removed at revision six. A never-written key has an empty list. No value contents are returned. The local view may lag the leader. URL-encode the key and regenerate the SDK from the updated OpenAPI document.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to validate HTTP history and compile the generated SDK.

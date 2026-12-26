@@ -33,6 +33,32 @@ export class KVStoreController {
     await this.kvStoreService.setValue(key, body.value);
   }
 
+  @Get(":key/history")
+  @ApiOperation({ summary: "List applied key revisions and deletion markers" })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["revision", "versions"],
+      properties: {
+        revision: { type: "integer", minimum: 0 },
+        versions: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["revision", "deleted"],
+            properties: {
+              revision: { type: "integer" },
+              deleted: { type: "boolean" },
+            },
+          },
+        },
+      },
+    },
+  })
+  history(@Param("key") key: string) {
+    return this.kvStoreService.history(key);
+  }
   @Get(":key")
   @ApiOperation({ summary: "Get a value by key" })
   @ApiResponse({

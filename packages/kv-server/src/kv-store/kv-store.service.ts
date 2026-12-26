@@ -36,6 +36,12 @@ export class KVStoreService {
     await this.eventBus.publish(new ValueDeletedEvent(key));
   }
 
+  history(key: string) {
+    return {
+      revision: this.stateMachine.getRevision(),
+      versions: this.stateMachine.getVersions(key),
+    };
+  }
   async listKeys(): Promise<string[]> {
     return this.queryBus.execute(new ListKeysQuery());
   }

@@ -361,4 +361,21 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     await state.applySnapshot(Buffer.from(JSON.stringify(legacy)));
     expect(state.getVersions(key)).toEqual([{ revision: 0, deleted: false }]);
   });
+
+  it("reports ordered HTTP history without returning sensitive values", async () => {
+    const url = `${baseUrl  }/kv/history-test/history`;
+    expect((await (await fetch(url)).json()).versions).toEqual([]);
+    await kv.setValue("history-test", "private-value");
+    await kv.deleteValue("history-test");
+    await kv.setValue("other-key", "x");
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.versions).toEqual([
+      { revision: data.revision - 2, deleted: false },
+      { revision: data.revision - 1, deleted: true },
+    ]);
+    expect(JSON.stringify(data)).not.toContain("private-value");
+    expect(document.paths["/kv/{key}/history"]?.get).toBeDefined();
+  });
 });
