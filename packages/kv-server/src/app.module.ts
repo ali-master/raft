@@ -1,3 +1,5 @@
+import { APP_GUARD } from "@nestjs/core";
+import { AccessGuard } from "./access";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { CqrsModule } from "@nestjs/cqrs";
@@ -11,6 +13,7 @@ import { SwaggerConfigFactory } from "./shared";
 import type { INestApplication } from "@nestjs/common";
 
 @Module({
+  providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,

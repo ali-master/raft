@@ -25,3 +25,18 @@ Run `bun run --cwd packages/raft test run test/integration/mtls.spec.ts test/int
 For mutually authenticated TCP, add `identities` to the TLS options on every node. This map uses the same keys as the endpoint map. Generate each value with `new X509Certificate(peerPem).fingerprint256` from `node:crypto` using trusted certificates distributed out of band. Include the local node. The constructor requires one distinct SHA-256 leaf certificate fingerprint per endpoint and checks the local certificate. Outbound calls verify the destination before sending the RPC. Inbound requests check their claimed sender against the client certificate before dispatch.
 
 Changing leaf certificates requires coordinated map updates and new transports. Keys are never included in the mapping. Certificate checks supplement cluster membership controls. The mutual TLS tests exercise valid pins, two different clients of one CA, server substitution, certificate reuse and consistency of the candidate field on vote requests.
+
+## HTTP roles
+
+The KV server's `AppModule` installs a global Nest guard. Set `KV_HTTP_GRANTS` to a JSON array of records with a nonempty `subject`, a `role` below and the hex SHA-256 digest of a random bearer token in `sha256`. Use at least 32 random bytes encoded as base64url and send `Authorization: Bearer <token>` over HTTPS. Malformed or duplicate grants prevent startup. An empty array requires authentication and grants no access. Omitting all HTTP authentication settings preserves the previous public mode.
+
+| Role | Authorized routes |
+| --- | --- |
+| reader | GET and HEAD for KV, namespaces, registry, service configuration and Raft status |
+| writer | Reader access plus writes to KV, namespaces and registry |
+| admin | Writer access plus configuration changes |
+| peer | Only POST to the Raft RPC controller |
+
+Only trusted cluster machines should receive the peer role. Separate its network path from user traffic. Unknown controllers fail closed. Health checks remain public and tenant routes retain their own required bearer grants. Swagger assets and the separate loopback RESP listener are outside the Nest guard. Restrict or disable those separately. Importing individual modules alone does not install this application policy.
+
+Run `bun run --cwd packages/kv-server test run test/integration/access.spec.ts` for Fastify 401/403/200 cases, role separation and invalid configuration.
