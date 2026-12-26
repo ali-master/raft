@@ -55,3 +55,9 @@ Configure `stateMachine: new CoordinationStateMachine()` in `RaftModule.forRoot`
 Inject `RaftCoordination` and call `await service.increment("orders", 2)` on the leader. Each caller gets its own applied result. The default step is one. Negative safe integers decrement. Invalid input fails before append and overflow leaves the counter unchanged. Use `await service.counter("orders")` for a quorum-confirmed read. A missing counter starts at zero. Route requests to the leader. A timeout may leave a committed increment and blind retries can double count.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts test/raft.module.spec.ts` for concurrent results, overflow, three replicas, wrapped application recovery and module wiring.
+
+## Distributed ID generation
+
+Call `await service.nextId()` on the leader for a positive safe integer. Each committed allocation advances a cluster-wide sequence independent of mutable counters. The sequence survives snapshots and leader transfer. An exhausted sequence rejects without wrapping. Timed-out requests can leave gaps. Different clusters or restoring an older checkpoint can reuse numbers. If IDs outlive a cluster history, combine them with a unique external generation identifier.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "unique IDs"` to check simultaneous allocations, checkpoint round trips and a live leader handover.

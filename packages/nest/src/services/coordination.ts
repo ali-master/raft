@@ -4,11 +4,9 @@ import type { StateMachine, RaftNode } from "@usex/raft";
 import { RAFT_NODE, RAFT_MODULE_OPTIONS } from "../constants";
 import type { RaftModuleOptions } from "../interfaces";
 
-interface Operation {
-  op: "increment";
-  name: string;
-  delta: number;
-}
+type Operation =
+  | { op: "increment"; name: string; delta: number }
+  | { op: "nextId"; name: "global" };
 type Result = number | null;
 interface Command {
   __raftCoordination: 1;
@@ -24,6 +22,7 @@ function internal(command: unknown): command is Command {
 }
 
 export class CoordinationStateMachine implements StateMachine {
+  private sequence = 0;
   private counters = new Map<string, number>();
   private readonly pending = new Map<string, (result: Result) => void>();
   constructor(private readonly application?: StateMachine) {}
@@ -44,6 +43,9 @@ export class CoordinationStateMachine implements StateMachine {
     )
       throw new TypeError("Invalid coordination command");
     switch (op.op) {
+      case "nextId":
+        if (op.name === "global") return;
+        break;
       case "increment":
         if (Number.isSafeInteger(op.delta)) return;
         break;
@@ -68,6 +70,10 @@ export class CoordinationStateMachine implements StateMachine {
   private execute(operation: Operation): Result {
     const { name } = operation;
     switch (operation.op) {
+      case "nextId":
+        return this.sequence === Number.MAX_SAFE_INTEGER
+          ? null
+          : ++this.sequence;
       case "increment": {
         const next = (this.counters.get(name) ?? 0) + operation.delta;
         if (!Number.isSafeInteger(next)) return null;
@@ -94,7 +100,12 @@ export class CoordinationStateMachine implements StateMachine {
       ? (await this.application.getSnapshotData()).toString("base64")
       : null;
     return Buffer.from(
-      JSON.stringify({ version: 1, counters: [...this.counters], application }),
+      JSON.stringify({
+        version: 1,
+        sequence: this.sequence,
+        counters: [...this.counters],
+        application,
+      }),
     );
   }
   async applySnapshot(bytes: Buffer) {
@@ -107,6 +118,9 @@ export class CoordinationStateMachine implements StateMachine {
         : snapshot.application !== null)
     )
       throw new Error("Incompatible coordination snapshot");
+    const sequence = snapshot.sequence === undefined ? 0 : snapshot.sequence;
+    if (!Number.isSafeInteger(sequence) || sequence < 0)
+      throw new Error("Invalid sequence snapshot");
     const counters = new Map<string, number>(snapshot.counters);
     for (const [name, value] of counters)
       if (!name || typeof name !== "string" || !Number.isSafeInteger(value))
@@ -115,6 +129,7 @@ export class CoordinationStateMachine implements StateMachine {
       await this.application.applySnapshot(
         Buffer.from(snapshot.application, "base64"),
       );
+    this.sequence = sequence;
     this.counters = counters;
   }
 }
@@ -133,6 +148,14 @@ export class RaftCoordination {
         "Configure CoordinationStateMachine on every voter and learner",
       );
     return machine;
+  }
+  async nextId() {
+    const id = await this.machine.submit(this.node, {
+      op: "nextId",
+      name: "global",
+    });
+    if (id === null) throw new RangeError("Sequence exhausted");
+    return id;
   }
   async increment(name: string, delta = 1): Promise<number> {
     const value = await this.machine.submit(this.node, {

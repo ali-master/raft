@@ -65,3 +65,30 @@ it("routes ordinary commands and checkpoints the wrapped application", async () 
     new CoordinationStateMachine().applySnapshot(checkpoint),
   ).rejects.toThrow("Incompatible");
 });
+it("continues issuing unique IDs across concurrent callers, checkpoints and leader changes", async () => {
+  const { cluster, service, machines, services } = await setup();
+  try {
+    const batch = await Promise.all([
+      service.nextId(),
+      service.nextId(),
+      service.nextId(),
+    ]);
+    expect(batch.sort()).toEqual([1, 2, 3]);
+    await service.increment("global", -3);
+    await vi.waitFor(async () =>
+      expect(
+        JSON.parse((await machines[1]!.getSnapshotData()).toString()).sequence,
+      ).toBe(3),
+    );
+    await vi.waitFor(() => expect(machines[1]!.counter("global")).toBe(-3));
+    const copy = new CoordinationStateMachine();
+    await copy.applySnapshot(await machines[1]!.getSnapshotData());
+    expect(await copy.getSnapshotData()).toEqual(
+      await machines[1]!.getSnapshotData(),
+    );
+    await cluster.nodes[0]!.transferLeadership("test-1");
+    expect(await services[1]!.nextId()).toBe(4);
+  } finally {
+    await cluster.close();
+  }
+});
