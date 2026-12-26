@@ -1,13 +1,7 @@
 import type { WritableStream, ReadableStream } from "node:stream/web";
 import type { RaftTransport, RaftRequest, RaftReceiver } from "../types";
-import {
-  
-  parseRequest,
-  parseReply,
-  jsonCodec,
-  encodeRpc
-} from "./wire";
-import type {WireCodec} from "./wire";
+import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
+import type { WireCodec } from "./wire";
 
 interface Stream {
   readable: ReadableStream<Uint8Array>;

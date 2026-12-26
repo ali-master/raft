@@ -199,3 +199,23 @@ Call `await discoverKubernetes({ namespace: "apps", service: "raft", portName: "
 Alternatively supply `client` with the object-style `DiscoveryV1Api.listNamespacedEndpointSlice` method and permission to list EndpointSlices in that namespace. The adapter follows continuation tokens, selects the requested service, named TCP port and address family (`family: 4` by default, or 6). It ignores terminating and explicitly unready endpoints. Pod hostname or the referenced Pod name provides a stable ID. A lookup returns one endpoint map. Apply the same membership and refresh policy as DNS discovery.
 
 Run `bun run --cwd packages/raft test run test/integration/kubernetes.spec.ts` for headless DNS and paginated API fixtures. Validate service naming, RBAC and readiness separately on the deployment.
+
+## Phase verification
+
+From the repository root with Docker available, run the following against disposable data.
+
+```sh
+export TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
+bun run --cwd packages/raft build
+bun run --cwd packages/nest build
+bun run build
+bun run test:types
+bun run lint
+bun run --cwd packages/raft test run
+bun run --cwd packages/nest test run
+bun run --cwd packages/nest/playground test
+bun run --cwd packages/kv-server test run
+bun run --cwd packages/raft/playground test
+```
+
+The phase checkpoint passed 282 core tests, 64 NestJS tests, 31 NestJS playground tests, 38 KV tests and 22 Observatory tests. The standalone QUIC smoke test above also passed. Hosted DNS, Kubernetes, native RocksDB, mixed-version deployments and physical durability under power failure remain unverified. S3 backups and orchestrated disaster recovery belong to the production phase.

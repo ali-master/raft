@@ -42,14 +42,7 @@ export async function discoverKubernetes(
       throw new Error("Invalid Kubernetes label");
   if (!client)
     return discoverSrv(
-      `_${ 
-        portName 
-        }._tcp.${ 
-        service 
-        }.${ 
-        namespace 
-        }.svc.${ 
-        dnsName(clusterDomain)}`,
+      `_${portName}._tcp.${service}.${namespace}.svc.${dnsName(clusterDomain)}`,
       (host) => host.split(".")[0]!,
       lookup,
     );
@@ -59,11 +52,11 @@ export async function discoverKubernetes(
   do {
     const page = await client.listNamespacedEndpointSlice({
       namespace,
-      labelSelector: `kubernetes.io/service-name=${  service}`,
+      labelSelector: `kubernetes.io/service-name=${service}`,
       ...(cursor ? { _continue: cursor } : {}),
     });
     for (const slice of page.items) {
-      if (slice.addressType !== `IPv${  family}`) continue;
+      if (slice.addressType !== `IPv${family}`) continue;
       const port = slice.ports?.find(
         (p) => p.name === portName && (p.protocol ?? "TCP") === "TCP",
       )?.port;

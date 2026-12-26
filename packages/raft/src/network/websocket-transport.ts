@@ -7,14 +7,8 @@ import type {
   RaftReceiver,
 } from "../types";
 import type { TcpEndpoint } from "./tcp-transport";
-import {
-  
-  parseRequest,
-  parseReply,
-  jsonCodec,
-  encodeRpc
-} from "./wire";
-import type {WireCodec} from "./wire";
+import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
+import type { WireCodec } from "./wire";
 
 export class WebSocketTransport implements RaftTransport {
   private server: WebSocketServer | undefined;
@@ -91,7 +85,7 @@ export class WebSocketTransport implements RaftTransport {
     )
       throw new Error("Invalid WebSocket endpoint");
     const url = new URL(
-      `ws://${  host.includes(":") ? `[${  host  }]` : host  }:${  port}`,
+      `ws://${host.includes(":") ? `[${host}]` : host}:${port}`,
     );
     const socket = new WebSocket(url, {
       maxPayload: this.limit,

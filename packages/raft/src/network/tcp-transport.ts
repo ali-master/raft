@@ -1,13 +1,7 @@
 import { createServer, createConnection } from "node:net";
 import type { Socket, Server } from "node:net";
-import {
-  
-  parseRequest,
-  parseReply,
-  jsonCodec,
-  encodeRpc
-} from "./wire";
-import type {WireCodec} from "./wire";
+import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
+import type { WireCodec } from "./wire";
 import type {
   RaftTransport,
   RaftRequest,

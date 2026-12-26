@@ -8,20 +8,14 @@ import type {
 } from "@grpc/grpc-js";
 import type { RaftTransport, RaftRequest, RaftReceiver } from "../types";
 import type { TcpEndpoint } from "./tcp-transport";
-import {
-  
-  parseRequest,
-  parseReply,
-  jsonCodec,
-  encodeRpc
-} from "./wire";
-import type {WireCodec} from "./wire";
+import { parseRequest, parseReply, jsonCodec, encodeRpc } from "./wire";
+import type { WireCodec } from "./wire";
 
 export const grpcSchema =
   'syntax = "proto3"; package raft; message Frame { bytes data = 1; } service Transport { rpc Exchange(Frame) returns (Frame); }';
 const path = "/raft.Transport/Exchange";
 const address = ({ host, port }: TcpEndpoint) =>
-  `${host.includes(":") ? `[${  host  }]` : host  }:${  port}`;
+  `${host.includes(":") ? `[${host}]` : host}:${port}`;
 export class GrpcTransport implements RaftTransport {
   private server: Server | undefined;
   private readonly clients = new Map<string, Client>();

@@ -5,7 +5,7 @@
   <p><a href="../../README.md">Workspace</a> · <a href="./playground/README.md">Observatory</a> · <a href="../nest/README.md">NestJS integration</a></p>
 </div>
 
-Use this package when your application needs several nodes to agree on an ordered sequence of commands. The leader appends commands; each member applies committed commands to its own state machine. Redis provides transport, discovery, and log/state storage. Local files provide WAL and snapshot storage.
+Use this package when your application needs several nodes to agree on an ordered sequence of commands. The leader appends commands; each member applies committed commands to its own state machine. Redis provides the default transport, discovery and log storage. With [custom storage and transport](../../docs/phase-2.md), a cluster can run without a Redis server. Local files provide WAL and snapshot storage.
 
 **Development status.** Use disposable data for evaluation. See [Phase 0](../../docs/phase-0.md) for regression checks and storage upgrade guidance. Physical power loss and production deployment remain unverified.
 
@@ -266,6 +266,8 @@ Terms and indices are numbers; IDs are strings. `LogEntry<TCommand>` contains `t
 Do not expose protocol handlers as unauthenticated application endpoints. InstallSnapshot accepts contiguous chunks with a stable identity. The sender transmits a single chunk by default. Set `network.snapshotChunkBytes` on upgraded members to split large snapshots into acknowledged chunks.
 
 ## Configuration reference
+
+For a standalone deployment, set `storage` and `transport` together and supply an explicit peer list. See the [storage and network guide](../../docs/phase-2.md) for SQLite, LevelDB, memory storage, TCP, WebSocket, gRPC, QUIC, discovery and compression. The guide also covers chunked snapshot transfer, incremental checkpoints and [point-in-time recovery](../../docs/phase-2.md#point-in-time-recovery).
 
 Start with `createDefaultConfiguration`, then override fields. Nested objects are not automatically deep-merged by callers; use `{ ...config.redis, port: 6389 }` to retain sibling fields.
 
