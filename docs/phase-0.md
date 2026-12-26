@@ -135,3 +135,9 @@ Run `bun run --cwd packages/nest/playground test -t "measures latency|configured
 Enabled Nest algorithms update the corresponding node before notifying observers. The node validates positive integer intervals and batch sizes, then resets the timer for its current role. AppendEntries respects the batch limit and uses the configured replication timeout in milliseconds. The last settings persist in memory when adaptation stops. Restarting uses the supplied bootstrap configuration.
 
 Run `bun run --cwd packages/nest/playground test -t "applies adaptive"` after rebuilding both libraries. Verify the four runtime fields and rejection of an invalid batch without mutating the node.
+
+## Adaptive import
+
+Import checks node IDs and all parameter sets against the proposed service bounds before updating the service. Nodes must exist and adaptation must be enabled. Application copies the supplied settings so later mutation of the caller's object cannot change the active interval.
+
+Rebuild both packages and run `bun run --cwd packages/nest/playground test`. The import regression verifies both live and reported election intervals, rejects a negative timeout without changing settings and checks that input objects remain independent.

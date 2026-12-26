@@ -1,6 +1,10 @@
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
-import type { AdaptiveParameters } from "../adaptive/adaptive-consensus";
+import {
+  validateAdaptiveParameters
+  
+} from "../adaptive/adaptive-consensus";
+import type {AdaptiveParameters} from "../adaptive/adaptive-consensus";
 import { RaftEvent, RaftCommandType } from "../types";
 import type {
   VoteResponse,
@@ -523,29 +527,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public applyAdaptiveParameters(parameters: AdaptiveParameters): void {
+    validateAdaptiveParameters(parameters);
     const {
       electionTimeout,
       heartbeatInterval,
       batchSize,
       replicationTimeout,
     } = parameters;
-    if (
-      !Array.isArray(electionTimeout) ||
-      electionTimeout.length !== 2 ||
-      ![
-        ...electionTimeout,
-        heartbeatInterval,
-        batchSize,
-        replicationTimeout,
-      ].every(
-        (value) =>
-          Number.isSafeInteger(value) && value > 0 && value <= 2147483647,
-      ) ||
-      heartbeatInterval >= electionTimeout[0] ||
-      electionTimeout[0] >= electionTimeout[1]
-    ) {
-      throw new RaftValidationException("Invalid adaptive parameters");
-    }
     this.config.electionTimeout = [...electionTimeout];
     this.config.heartbeatInterval = heartbeatInterval;
     this.config.network = {

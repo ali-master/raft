@@ -352,6 +352,24 @@ describe("Nest playground: committed application data", () => {
       nodeConfigurations: { "audit-node": parameters },
     });
     expect(service.getCurrentParameters("audit-node")).toEqual(parameters);
+    expect(raft.getNode()!.getConfiguration().electionTimeout).toEqual([
+      800, 1600,
+    ]);
+    const backup = service.exportConfiguration();
+    await expect(
+      service.importConfiguration({
+        serviceConfig: { learningRate: 0.75 },
+        nodeConfigurations: {
+          "audit-node": { ...parameters, replicationTimeout: -1 },
+        },
+      }),
+    ).rejects.toThrow();
+    expect(service.getConfiguration()).toEqual(backup.serviceConfig);
+    expect(service.getCurrentParameters("audit-node")).toEqual(parameters);
+    parameters.electionTimeout[0] = 999;
+    expect(service.getCurrentParameters("audit-node")!.electionTimeout[0]).toBe(
+      800,
+    );
   });
 
   it("does not label a stopped cluster healthy", async () => {

@@ -1,3 +1,4 @@
+import { RaftValidationException } from "../exceptions";
 import type { RaftLogger } from "../services/logger";
 import type { AdaptiveConsensusConfig } from "../types/config";
 import type { RaftMetricsCollector } from "../monitoring/metrics-collector";
@@ -30,6 +31,30 @@ export interface AdaptiveParameters {
   heartbeatInterval: number;
   batchSize: number;
   replicationTimeout: number;
+}
+
+export function validateAdaptiveParameters(
+  parameters: AdaptiveParameters,
+): void {
+  const { electionTimeout, heartbeatInterval, batchSize, replicationTimeout } =
+    parameters;
+  if (
+    !Array.isArray(electionTimeout) ||
+    electionTimeout.length !== 2 ||
+    ![
+      ...electionTimeout,
+      heartbeatInterval,
+      batchSize,
+      replicationTimeout,
+    ].every(
+      (value) =>
+        Number.isSafeInteger(value) && value > 0 && value <= 2147483647,
+    ) ||
+    heartbeatInterval >= electionTimeout[0] ||
+    electionTimeout[0] >= electionTimeout[1]
+  ) {
+    throw new RaftValidationException("Invalid adaptive parameters");
+  }
 }
 
 /**
@@ -386,10 +411,11 @@ export class AdaptiveConsensusAlgorithm {
    */
   public onParameters?: (parameters: AdaptiveParameters) => void;
 
-  private async applyParameters(
+  public async applyParameters(
     newParameters: AdaptiveParameters,
   ): Promise<void> {
     const oldParameters = { ...this.currentParameters };
+    validateAdaptiveParameters(newParameters);
     this.onParameters?.(newParameters);
     this.currentParameters = structuredClone(newParameters);
 

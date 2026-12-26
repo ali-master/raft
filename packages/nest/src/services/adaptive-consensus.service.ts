@@ -8,7 +8,10 @@ import type {
   AdaptiveConsensusConfig,
   AdaptiveConsensusAlgorithm,
 } from "@usex/raft";
-import { createAdaptiveConsensusAlgorithm } from "@usex/raft";
+import {
+  validateAdaptiveParameters,
+  createAdaptiveConsensusAlgorithm,
+} from "@usex/raft";
 import { RaftService } from "./raft.service";
 import { RAFT_MODULE_OPTIONS } from "../constants";
 import type { RaftModuleOptions } from "../interfaces";
@@ -831,22 +834,32 @@ export class AdaptiveConsensusService implements OnModuleInit, OnModuleDestroy {
     serviceConfig: Partial<AdaptiveConsensusServiceConfig>;
     nodeConfigurations?: Record<string, AdaptiveParameters>;
   }): Promise<void> {
-    // Update service configuration
-    if (configData.serviceConfig) {
-      await this.updateConfiguration(configData.serviceConfig);
-    }
-
-    // Apply node-specific configurations if provided
-    if (configData.nodeConfigurations) {
-      for (const [nodeId] of Object.entries(configData.nodeConfigurations)) {
-        const algorithm = this.adaptiveAlgorithms.get(nodeId);
-        if (algorithm) {
-          // Note: This would require extending the algorithm to support parameter injection
-          this.logger.debug(
-            `Applied imported configuration for node: ${nodeId}`,
-          );
-        }
+    const nodes = Object.entries(configData.nodeConfigurations ?? {});
+    const next = { ...this.config, ...configData.serviceConfig };
+    for (const [nodeId, parameters] of nodes) {
+      if (!next.enabled || !this.raftService.getNode(nodeId)) {
+        throw new Error(`No enabled adaptive node: ${nodeId}`);
       }
+      validateAdaptiveParameters(parameters);
+      if (
+        parameters.electionTimeout[0] < next.minElectionTimeout ||
+        parameters.electionTimeout[1] > next.maxElectionTimeout ||
+        parameters.heartbeatInterval < next.minHeartbeatInterval ||
+        parameters.heartbeatInterval > next.maxHeartbeatInterval
+      ) {
+        throw new RangeError(
+          `Imported parameters outside configured bounds: ${nodeId}`,
+        );
+      }
+    }
+    await this.updateConfiguration(configData.serviceConfig ?? {});
+    const targets = nodes.map(([nodeId, parameters]) => {
+      const algorithm = this.adaptiveAlgorithms.get(nodeId);
+      if (!algorithm) throw new Error(`Missing adaptive algorithm: ${nodeId}`);
+      return { algorithm, parameters };
+    });
+    for (const { algorithm, parameters } of targets) {
+      await algorithm.applyParameters(parameters);
     }
 
     this.logger.log("Configuration import completed");

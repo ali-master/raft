@@ -5,6 +5,7 @@ export {
   type ClusterPerformanceMetrics,
   createAdaptiveConsensusAlgorithm,
   type NetworkQualityMetrics,
+  validateAdaptiveParameters,
 } from "./adaptive/adaptive-consensus";
 // Constants
 export {

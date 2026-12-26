@@ -511,12 +511,12 @@ For multiple replicas, create the same deterministic state machine on each node 
 | `getPerformanceTrends(timeWindow?)`                           | Trend report, not measured end-to-end application throughput.                                                                                     |
 | `emergencyAdaptation()`                                       | Promise of attempted emergency adaptation results.                                                                                                |
 | `exportConfiguration()`                                       | `{ serviceConfig, nodeConfigurations, exportTimestamp: Date }`.                                                                                   |
-| `importConfiguration({ serviceConfig, nodeConfigurations? })` | `Promise<void>`; updates service config, but node-specific parameter import is currently not implemented.                                         |
+| `importConfiguration({ serviceConfig, nodeConfigurations? })` | `Promise<void>`; validates enabled node IDs and timing bounds, then restores the algorithms and live nodes.                                         |
 | `getSystemMetrics()`                                          | Uptime in ms, total adaptations, configured adaptation interval, efficiency, heap bytes, placeholder configuration-change count.                  |
 
 Events use Nest's `EventEmitter2`, independently from `RAFT_EVENT_BUS`. The exported `AdaptiveConsensusEvents` type describes `adaptive.parameters.changed`, `adaptive.cycle.completed`, `adaptive.performance.degraded`, and `adaptive.learning.reset`. Payloads include a node ID and timestamp; parameter-change events include old/new parameters, cycle events include score/network/cluster metrics, and degradation events include previous/current score and threshold. You can observe these with `@OnEvent("adaptive.parameters.changed")` from `@nestjs/event-emitter`.
 
-**Interpretation:** enabled algorithms apply election and heartbeat timing, replication batch size and the AppendEntries timeout to the running node. Disabling adaptation retains the last applied values. Election and heartbeat targets are clamped after smoothing. The legacy packetLoss field measures failed AppendEntries calls as a fraction of attempts. Importing node parameters currently only logs. Do not treat these reports as measured cluster health or an operational tuning guarantee.
+**Interpretation:** enabled algorithms apply election and heartbeat timing, replication batch size and the AppendEntries timeout to the running node. Disabling adaptation retains the last applied values. Election and heartbeat targets are clamped after smoothing. The legacy packetLoss field measures failed AppendEntries calls as a fraction of attempts. Do not treat these reports as measured cluster health or an operational tuning guarantee.
 
 ## Troubleshooting
 
