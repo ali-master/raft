@@ -1,4 +1,11 @@
-import { quorumFor, isHeartbeat, inspectFrame, eventFamily, describeEvent  } from "./model";
+import {
+  quorumFor,
+  isHeartbeat,
+  inspectFrame,
+  eventFamily,
+  describeEvent,
+} from "./model";
+import { scenarios } from "./chaos";
 import { Analysis } from "./analysis";
 import { useState, useEffect } from "react";
 import type { ReactNode } from "react";
@@ -249,10 +256,19 @@ function Replication({
 function App() {
   const live = useObservatory();
   const { connected, omitted, reducedMotion } = live;
-  const [cursor, setCursor] = useState<{frames: typeof live.history; events: ObservatoryEvent[]; index: number} | null>(null);
-  const review = cursor && cursor.frames[0]?.sessionId === live.state?.sessionId ? cursor : null;
+  const [cursor, setCursor] = useState<{
+    frames: typeof live.history;
+    events: ObservatoryEvent[];
+    index: number;
+  } | null>(null);
+  const review =
+    cursor && cursor.frames[0]?.sessionId === live.state?.sessionId
+      ? cursor
+      : null;
   const frames = review?.frames ?? live.history;
-  const {state, events, packets} = review ? inspectFrame(review.frames[review.index]!, review.events) : live;
+  const { state, events, packets } = review
+    ? inspectFrame(review.frames[review.index]!, review.events)
+    : live;
   const [selected, setSelected] = useState("");
   const [tab, setTab] = useState("activity");
   const [frozen, setFrozen] = useState<ObservatoryEvent[] | null>(null);
@@ -270,7 +286,8 @@ function App() {
   const selectedNode =
     nodes.find((node) => node.id === selected) ?? quorum.leader ?? nodes[0];
   const controls = !!state?.controls;
-  const disabled = !!review || !connected || !state?.ready || !!pending || !!state?.busy;
+  const disabled =
+    !!review || !connected || !state?.ready || !!pending || !!state?.busy;
   const term = Math.max(0, ...nodes.map((node) => node.term));
   const commitIndex =
     quorum.leader?.commitIndex ??
@@ -286,8 +303,9 @@ function App() {
     state?.status === "error"
       ? events.find((event) => event.type === "error")
       : undefined;
-  const sessionLabel = review ? "Historical view" :
-    state?.status === "complete"
+  const sessionLabel = review
+    ? "Historical view"
+    : state?.status === "complete"
       ? "Session complete"
       : state?.status === "error"
         ? "Startup failed"
@@ -516,24 +534,91 @@ function App() {
           )}
         </section>
 
-        {state && <div className="mb-5 flex flex-wrap items-center gap-4 rounded-xl border p-4 text-xs">
-          <label htmlFor="history">Time travel</label>
-          <input id="history" className="min-w-32 flex-1 accent-primary" type="range" min={0} max={frames.length}
-            value={review?.index ?? frames.length} disabled={pending !== "" || !frames.length}
-            aria-valuetext={review ? new Date(state.time).toLocaleTimeString() : "Live"}
-            onChange={event => {
-              const index = event.target.valueAsNumber;
-              setFrozen(null);
-              setDetail(null);
-              setCursor(index === frames.length ? null : {frames, events: review?.events ?? live.events, index});
-            }} />
-          <span className="mono">{new Date(state.time).toLocaleTimeString()}</span>
-          <Button size="sm" disabled={!review} onClick={() => {setFrozen(null); setDetail(null); setCursor(null);}}>
-            {review ? "Return to live" : "Latest"}
-          </Button>
-        </div>}
+        {state && (
+          <div className="mb-5 flex flex-wrap items-center gap-4 rounded-xl border p-4 text-xs">
+            <label htmlFor="history">Time travel</label>
+            <input
+              id="history"
+              className="min-w-32 flex-1 accent-primary"
+              type="range"
+              min={0}
+              max={frames.length}
+              value={review?.index ?? frames.length}
+              disabled={pending !== "" || !frames.length}
+              aria-valuetext={
+                review ? new Date(state.time).toLocaleTimeString() : "Live"
+              }
+              onChange={(event) => {
+                const index = event.target.valueAsNumber;
+                setFrozen(null);
+                setDetail(null);
+                setCursor(
+                  index === frames.length
+                    ? null
+                    : { frames, events: review?.events ?? live.events, index },
+                );
+              }}
+            />
+            <span className="mono">
+              {new Date(state.time).toLocaleTimeString()}
+            </span>
+            <Button
+              size="sm"
+              disabled={!review}
+              onClick={() => {
+                setFrozen(null);
+                setDetail(null);
+                setCursor(null);
+              }}
+            >
+              {review ? "Return to live" : "Latest"}
+            </Button>
+          </div>
+        )}
 
-        {state && <Analysis key={state.sessionId + (review ? state.time : "live")} state={state} events={events} />}
+        {controls && (
+          <details className="mb-5 rounded-xl border p-4 text-xs">
+            <summary className="cursor-pointer font-medium">
+              Chaos Studio
+            </summary>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {Object.entries(scenarios).map(([name, [label, description]]) => (
+                <div
+                  key={name}
+                  className="flex items-center justify-between gap-4 rounded-lg bg-muted/40 p-3"
+                >
+                  <p className="text-muted-foreground">{description}</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() => onAction(name)}
+                  >
+                    {label}
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                size="sm"
+                disabled={disabled}
+                onClick={() => onAction("heal")}
+              >
+                Restore cluster
+              </Button>
+              <span>Clears simulated faults and starts stopped nodes.</span>
+            </div>
+          </details>
+        )}
+
+        {state && (
+          <Analysis
+            key={state.sessionId + (review ? state.time : "live")}
+            state={state}
+            events={events}
+          />
+        )}
 
         {(notice ||
           startupError ||

@@ -15,6 +15,8 @@ import {
 import type { CommandOperation } from "./commands";
 import { DashboardMetrics } from "./metrics";
 
+import { scenarios, leaderPartition } from "./chaos";
+
 export class PlaygroundDashboard {
   readonly journal = new EventJournal();
   readonly commands = new CommandCenter(this.journal);
@@ -349,6 +351,7 @@ export class PlaygroundDashboard {
         "burst",
         "fail-leader",
         "partition",
+        ...Object.keys(scenarios),
         "heal",
         "snapshot",
         "transfer",
@@ -471,13 +474,20 @@ export class PlaygroundDashboard {
         if (!leader) throw new Error("No running leader");
         await this.manager.stopNode(leader.nodeId);
         break;
-      case "partition": {
+      case "partition":
+      case "isolate-leader": {
         if (this.manager.getBlockedLinks().length)
           throw new Error("Heal the current partition first");
         const nodes = this.manager
           .getAllNodes()
           .filter((info) => info.node.isRunning())
           .map((info) => info.nodeId);
+        if (action === "isolate-leader") {
+          await this.manager.simulateNetworkPartition(
+            ...leaderPartition(nodes, leader?.nodeId),
+          );
+          break;
+        }
         const minority = [
           leader?.nodeId,
           ...nodes.filter((id) => id !== leader?.nodeId),

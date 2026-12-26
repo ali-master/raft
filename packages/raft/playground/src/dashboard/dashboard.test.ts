@@ -1,4 +1,5 @@
 import { sampleHistory, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent   } from "./model";
+import { leaderPartition } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -364,4 +365,11 @@ test("log diff separates payload conflicts, lag, compaction and unknown history"
   expect(rows[0].conflict).toBe(true);
   expect(rows[0].cells.slice(2)).toEqual(["Behind","Compacted","Outside window"]);
   expect(logDiff([a,a])[0].conflict).toBe(false);
+});
+
+test("Chaos Studio isolates the leader with a strict minority even for an even cluster", () => {
+  expect(leaderPartition(["a","b","c","d"],"c")).toEqual([["c"],["a","b","d"]]);
+  expect(leaderPartition(["a","b","c","d","e"],"c")[0]).toEqual(["c","a"]);
+  expect(()=>leaderPartition(["a","b","c"])).toThrow("leader");
+  expect(()=>leaderPartition(["a","b"],"a")).toThrow("three");
 });

@@ -14,3 +14,11 @@ Open **Election replay**, choose **First**, then step through vote requests, res
 ## Log comparison
 
 Expand **Log comparison** to align the last 16 entries per node by index. **Differs** marks differing terms, command types or payload checksum groups. Variant numbers are temporary, local to one row of one frame. A difference in uncommitted entries can be normal during an election. **Behind** means the node's tail is below the index. **Compacted** means its log starts later. **Outside window** means no entry was sampled at that index. The log diff test covers all three cases and differing variants. This view does not prove payload integrity.
+
+## Chaos Studio
+
+In a live, controllable dashboard, expand **Chaos Studio**. Actions immediately affect the disposable playground. Wait for the cluster to stabilize before each experiment. **Restore cluster** starts stopped nodes and heals partitions. The action API serializes operations and rejects observation-only sessions.
+
+### Isolate leader
+
+Choose **Isolate leader** with at least three running nodes and an elected leader. This blocks both directions between a strict minority containing the leader and all other running nodes. Watch the majority elect a successor and then restore. The split uses node count, so use equal-weight voters. The partition test checks even and odd sizes, missing leaders and too few nodes. The existing split-network control still supports a two-way tie.
