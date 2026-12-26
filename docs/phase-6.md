@@ -132,3 +132,11 @@ Each cluster owns a headless Service and parallel-start StatefulSet with one 1 G
 Run `sh ops/operator/check-chart.sh` for render checks. With the same prerequisites and Secret as above, use `helm upgrade --install orders ops/operator/chart --set image=raft-kv:local,operator.image=raft-operator:local,redisHost=redis,secretName=orders-credentials,replicas=3`. Replace local images for a registry deployment. For subsequent releases in that namespace use distinct names and credentials and set `operator.enabled=false`. Keep the release owning the controller installed while other clusters need it.
 
 Helm creating the custom resource precedes readiness. Wait for the StatefulSet to exist and then run `kubectl rollout status statefulset/orders`. Helm retains CRDs on uninstall and skips CRD upgrades. Apply the reviewed schema in `chart/crds` before updating the controller. Removing a release removes its workload but leaves data as described above.
+
+## Rolling upgrades
+
+Back up, check all voters are ready and verify protocol and data format compatibility first. The StatefulSet uses RollingUpdate, one ordinal at a time, with a ten-second availability window. KV enables Nest shutdown hooks for SIGTERM. Avoid concurrent node drains.
+
+For three voters, run `helm upgrade orders ops/operator/chart --reuse-values --set image=raft-kv:v2,partition=2`. Wait until the controller copies the image and partition to the StatefulSet. Run `kubectl rollout status sts/orders` and check that only orders-2 changed. Verify reads and replication, then repeat with partition 1 and finally 0. For a full automatic rollout use the default 0. A partition equal to the replica count pauses replacements. The chart and CRD use the same ordinal boundary.
+
+If a canary fails, revert the release and confirm the old template has been reconciled. Kubernetes may require deleting the failed pod after rollback. Verify a healthy majority first and retain its PVC. Never roll back an incompatible storage migration. Test with `node --test ops/operator/check.mjs` and two image tags on a disposable cluster.

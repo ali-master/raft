@@ -3,5 +3,6 @@ operator:
   image: raft-operator:local
 image: raft-kv:local
 replicas: 3
+partition: 0
 redisHost: redis
 secretName: orders-credentials

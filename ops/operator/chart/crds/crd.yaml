@@ -21,6 +21,8 @@ spec:
             spec:
               type: object
               required: [replicas, image, redisHost, secretName]
+              x-kubernetes-validations:
+                - rule: "!has(self.partition) || self.partition <= self.replicas"
               properties:
                 replicas:
                   type: integer
@@ -28,6 +30,9 @@ spec:
                   x-kubernetes-validations:
                     - rule: self == oldSelf
                       message: Changing voting membership requires a separate migration
+                partition:
+                  type: integer
+                  minimum: 0
                 image:
                   type: string
                   minLength: 1

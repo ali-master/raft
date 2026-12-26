@@ -55,3 +55,15 @@ it("creates owned resources and reconciles image drift", async () => {
   );
   await reconcile({}, { ...cluster, metadata: { deletionTimestamp: "now" } });
 });
+
+it("stages the highest ordinal first and rejects impossible partitions", () => {
+  const withPartition = (partition) =>
+    resources({ ...cluster, spec: { ...cluster.spec, partition } })[1].spec;
+  assert.equal(withPartition(2).updateStrategy.rollingUpdate.partition, 2);
+  assert.equal(
+    withPartition(undefined).updateStrategy.rollingUpdate.partition,
+    0,
+  );
+  assert.equal(withPartition(0).minReadySeconds, 10);
+  for (const value of [-1, 4, 1.5]) assert.throws(() => withPartition(value));
+});

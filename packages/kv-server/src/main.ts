@@ -17,6 +17,8 @@ async function bootstrap() {
     }),
   );
 
+  app.enableShutdownHooks();
+
   // Register Fastify plugins
   await app.register(fastifyCompress);
   await app.register(fastifyCors, {

@@ -1,10 +1,7 @@
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import {
-  KubeConfig,
-  KubernetesObjectApi,
-} from "@kubernetes/client-node";
+import { KubeConfig, KubernetesObjectApi } from "@kubernetes/client-node";
 
 const apiVersion = "raft.usex.dev/v1alpha1";
 const kind = "RaftCluster";
@@ -12,12 +9,21 @@ const manager = "usex-raft-operator";
 
 export function resources(cluster) {
   const { name, namespace, uid } = cluster.metadata;
-  const { replicas, image, redisHost, secretName } = cluster.spec;
+  const {
+    replicas,
+    image,
+    redisHost,
+    secretName,
+    partition = 0,
+  } = cluster.spec;
   if (
     !/^[a-z](?:[-a-z0-9]{0,48}[a-z0-9])?$/.test(name) ||
     !uid ||
     !namespace ||
     ![3, 5, 7].includes(replicas) ||
+    !Number.isInteger(partition) ||
+    partition < 0 ||
+    partition > replicas ||
     !image ||
     !redisHost ||
     !secretName
@@ -34,10 +40,10 @@ export function resources(cluster) {
       name: "RAFT_NODE_ID",
       valueFrom: { fieldRef: { apiVersion: "v1", fieldPath: "metadata.name" } },
     },
-    { name: "RAFT_CLUSTER_ID", value: `${namespace  }-${  name}` },
+    { name: "RAFT_CLUSTER_ID", value: `${namespace}-${name}` },
     {
       name: "RAFT_VOTERS",
-      value: Array.from({ length: replicas }, (_, i) => `${name  }-${  i}`).join(
+      value: Array.from({ length: replicas }, (_, i) => `${name}-${i}`).join(
         ",",
       ),
     },
@@ -105,6 +111,8 @@ export function resources(cluster) {
       metadata,
       spec: {
         replicas,
+        minReadySeconds: 10,
+        updateStrategy: { type: "RollingUpdate", rollingUpdate: { partition } },
         serviceName: name,
         podManagementPolicy: "Parallel",
         selector: { matchLabels: labels },
@@ -139,7 +147,7 @@ export async function reconcile(client, cluster) {
         (owner) => owner.controller && owner.uid === cluster.metadata.uid,
       )
     )
-      throw new Error(`Refusing to adopt ${  spec.kind}`);
+      throw new Error(`Refusing to adopt ${spec.kind}`);
     if (
       spec.kind === "StatefulSet" &&
       current.spec.replicas !== spec.spec.replicas

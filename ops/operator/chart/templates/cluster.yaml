@@ -10,6 +10,7 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.replicas }}
+  partition: {{ .Values.partition | toJson }}
   image: {{ required "Set image" .Values.image | quote }}
   redisHost: {{ required "Set redisHost" .Values.redisHost | quote }}
   secretName: {{ required "Set secretName" .Values.secretName | quote }}
