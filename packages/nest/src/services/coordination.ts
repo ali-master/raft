@@ -1,0 +1,146 @@
+import { randomUUID } from "node:crypto";
+import { Injectable, Inject } from "@nestjs/common";
+import type { StateMachine, RaftNode } from "@usex/raft";
+import { RAFT_NODE, RAFT_MODULE_OPTIONS } from "../constants";
+import type { RaftModuleOptions } from "../interfaces";
+
+interface Operation { op: "increment"; name: string; delta: number }
+type Result = number | null;
+interface Command {
+  __raftCoordination: 1;
+  id: string;
+  operation: Operation;
+}
+function internal(command: unknown): command is Command {
+  return (
+    !!command &&
+    typeof command === "object" &&
+    Object.hasOwn(command, "__raftCoordination")
+  );
+}
+
+export class CoordinationStateMachine implements StateMachine {
+  private counters = new Map<string, number>();
+  private readonly pending = new Map<string, (result: Result) => void>();
+  constructor(private readonly application?: StateMachine) {}
+  validateCommand(command: unknown) {
+    if (!internal(command)) {
+      if (!this.application)
+        throw new TypeError("Expected coordination command");
+      this.application.validateCommand?.(command);
+      return;
+    }
+    const op = command.operation;
+    if (
+      command.__raftCoordination !== 1 ||
+      typeof command.id !== "string" ||
+      !command.id ||
+      typeof op?.name !== "string" ||
+      !op.name
+    )
+      throw new TypeError("Invalid coordination command");
+    switch (op.op) {
+      case "increment":
+        if (Number.isSafeInteger(op.delta)) return;
+        break;
+    }
+    throw new TypeError("Invalid coordination operation");
+  }
+  async submit(node: RaftNode, operation: Operation) {
+    const id = randomUUID();
+    let result: Result | undefined;
+    this.pending.set(id, (value) => {
+      result = value;
+    });
+    try {
+      await node.appendLog({ __raftCoordination: 1, id, operation });
+      if (result === undefined)
+        throw new Error("Missing local coordination result");
+      return result as Result;
+    } finally {
+      this.pending.delete(id);
+    }
+  }
+  private execute(operation: Operation): Result {
+    const { name } = operation;
+    switch (operation.op) {
+      case "increment": {
+        const next = (this.counters.get(name) ?? 0) + operation.delta;
+        if (!Number.isSafeInteger(next)) return null;
+        this.counters.set(name, next);
+        return next;
+      }
+    }
+  }
+  async apply(command: unknown) {
+    if (!internal(command)) {
+      if (!this.application)
+        throw new TypeError("Expected coordination command");
+      return this.application.apply(command);
+    }
+    this.validateCommand(command);
+    const result = this.execute(command.operation);
+    this.pending.get(command.id)?.(result);
+  }
+  counter(name: string) {
+    return this.counters.get(name) ?? 0;
+  }
+  async getSnapshotData() {
+    const application = this.application
+      ? (await this.application.getSnapshotData()).toString("base64")
+      : null;
+    return Buffer.from(
+      JSON.stringify({ version: 1, counters: [...this.counters], application }),
+    );
+  }
+  async applySnapshot(bytes: Buffer) {
+    const snapshot = JSON.parse(bytes.toString("utf8"));
+    if (
+      snapshot?.version !== 1 ||
+      !Array.isArray(snapshot.counters) ||
+      (this.application
+        ? typeof snapshot.application !== "string"
+        : snapshot.application !== null)
+    )
+      throw new Error("Incompatible coordination snapshot");
+    const counters = new Map<string, number>(snapshot.counters);
+    for (const [name, value] of counters)
+      if (!name || typeof name !== "string" || !Number.isSafeInteger(value))
+        throw new Error("Invalid counter snapshot");
+    if (this.application)
+      await this.application.applySnapshot(
+        Buffer.from(snapshot.application, "base64"),
+      );
+    this.counters = counters;
+  }
+}
+
+@Injectable()
+export class RaftCoordination {
+  constructor(
+    @Inject(RAFT_NODE) private readonly node: RaftNode,
+    @Inject(RAFT_MODULE_OPTIONS)
+    private readonly options: Pick<RaftModuleOptions, "stateMachine">,
+  ) {}
+  private get machine() {
+    const machine = this.options.stateMachine;
+    if (!(machine instanceof CoordinationStateMachine))
+      throw new Error(
+        "Configure CoordinationStateMachine on every voter and learner",
+      );
+    return machine;
+  }
+  async increment(name: string, delta = 1): Promise<number> {
+    const value = await this.machine.submit(this.node, {
+      op: "increment",
+      name,
+      delta,
+    });
+    if (value === null) throw new RangeError("Counter overflow");
+    return value;
+  }
+  async counter(name: string) {
+    await this.node.readIndex();
+    return this.machine.counter(name);
+  }
+}

@@ -47,3 +47,11 @@ Use `@RaftTransaction() async transfer() { return [debit, credit]; }` with a sta
 The synchronous reducer returns false for a business rejection. The whole draft is then discarded and the committed entry becomes a deterministic no-op. The method returns the committed batch in either case. If callers need the business outcome, keep request IDs and outcomes in a custom machine. Optional stateless validation can throw before append. Reducers must be deterministic and total on valid inputs. Use only JSON-safe data and no external side effects. Views are defensive copies. Snapshots contain the JSON state. This helper copies the full state per batch and does not coordinate transactions across groups.
 
 Run `bun run --cwd packages/nest test run test/transaction.spec.ts` for preflight rejection, rollback, one index per batch, replica convergence and recovery.
+
+## Distributed counters
+
+Configure `stateMachine: new CoordinationStateMachine()` in `RaftModule.forRoot` or its async factory on every node. To keep ordinary commands, pass a fresh application machine to the constructor. The wrapper reserves the top-level `__raftCoordination` field. Reject that field on untrusted application input. Use a fresh cluster or explicitly migrate snapshots before adopting the wrapper. Its JSON checkpoint includes both the coordination data and the wrapped application snapshot. Roll out identical operation handlers on all replicas before using new commands.
+
+Inject `RaftCoordination` and call `await service.increment("orders", 2)` on the leader. Each caller gets its own applied result. The default step is one. Negative safe integers decrement. Invalid input fails before append and overflow leaves the counter unchanged. Use `await service.counter("orders")` for a quorum-confirmed read. A missing counter starts at zero. Route requests to the leader. A timeout may leave a committed increment and blind retries can double count.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts test/raft.module.spec.ts` for concurrent results, overflow, three replicas, wrapped application recovery and module wiring.

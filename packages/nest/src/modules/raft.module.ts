@@ -21,7 +21,11 @@ import {
   raftEventBusProvider,
   raftEngineProvider,
 } from "../providers";
-import { RaftService, AdaptiveConsensusService } from "../services";
+import {
+  RaftService,
+  RaftCoordination,
+  AdaptiveConsensusService,
+} from "../services";
 import type {
   RaftOptionsFactory,
   RaftModuleOptions,
@@ -48,6 +52,7 @@ export class RaftModule
       raftEventBusProvider,
       raftEventHandlerProvider,
       RaftService,
+      RaftCoordination,
       AdaptiveConsensusService,
     ];
 
@@ -61,6 +66,7 @@ export class RaftModule
         RAFT_EVENT_BUS,
         RAFT_MODULE_OPTIONS,
         RaftService,
+        RaftCoordination,
         AdaptiveConsensusService,
       ],
     };
@@ -80,6 +86,7 @@ export class RaftModule
       raftEventBusProvider,
       raftEventHandlerProvider,
       RaftService,
+      RaftCoordination,
       AdaptiveConsensusService,
     ];
 
@@ -98,6 +105,7 @@ export class RaftModule
         RAFT_EVENT_BUS,
         RAFT_MODULE_OPTIONS,
         RaftService,
+        RaftCoordination,
         AdaptiveConsensusService,
       ],
     };
