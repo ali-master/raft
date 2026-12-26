@@ -163,6 +163,37 @@ describe("Raft specification and durable state", () => {
     },
   );
 
+  it("hints the first index of a conflicting term and the end of a short log", async () => {
+    const { node } = await createNode();
+    const probe = {
+      term: 4,
+      leaderId: "l",
+      prevLogIndex: 0,
+      prevLogTerm: 0,
+      leaderCommit: 0,
+      entries: [],
+    };
+    await node.handleAppendEntries({
+      ...probe,
+      entries: [entry(1, 1, 1), entry(2, 2, 2), entry(3, 2, 3)],
+    });
+    expect(
+      await node.handleAppendEntries({
+        ...probe,
+        prevLogIndex: 3,
+        prevLogTerm: 3,
+      }),
+    ).toMatchObject({ success: false, conflictIndex: 2, conflictTerm: 2 });
+    expect(
+      await node.handleAppendEntries({
+        ...probe,
+        prevLogIndex: 12,
+        prevLogTerm: 3,
+      }),
+    ).toMatchObject({ success: false, conflictIndex: 4 });
+    expect(node.getLog().getLastIndex()).toBe(3);
+  });
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();

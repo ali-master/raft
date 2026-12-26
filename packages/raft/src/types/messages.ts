@@ -24,6 +24,8 @@ export interface AppendEntriesRequest {
 }
 
 export interface AppendEntriesResponse {
+  conflictIndex?: number;
+  conflictTerm?: number;
   term: number;
   success: boolean;
   lastLogIndex: number;

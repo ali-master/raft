@@ -4,6 +4,7 @@ import type {
   RaftCommandType,
   LogEntry,
   ConfigurationChangePayload,
+  AppendEntriesResponse,
 } from "../types";
 import {
   RaftValidationException,
@@ -137,6 +138,32 @@ export class RaftLog<TCommand = unknown> {
       });
       throw new RaftReplicationException(`Failed to append entries: ${error}`);
     }
+  }
+
+  public retryIndex(
+    nextIndex: number,
+    response: AppendEntriesResponse,
+  ): number {
+    const { conflictIndex, conflictTerm } = response;
+    const fallback = Math.max(1, nextIndex - 1);
+    if (
+      conflictIndex === undefined ||
+      !Number.isSafeInteger(conflictIndex) ||
+      conflictIndex < 1
+    )
+      return fallback;
+    if (conflictTerm !== undefined) {
+      for (
+        let i = Math.min(this.getLastIndex(), nextIndex - 2);
+        i >= this.logStartIndex;
+        i--
+      ) {
+        const term = this.getEntry(i)?.term;
+        if (term === conflictTerm) return i + 1;
+        if (term !== undefined && term < conflictTerm) break;
+      }
+    }
+    return Math.min(fallback, conflictIndex);
   }
 
   public getEntry(index: number): LogEntry | undefined {

@@ -41,3 +41,9 @@ Use `new DeduplicatingStateMachine(inner)` on every member of a new cluster. App
 A retry can occupy another log index. At application time each replica skips numbers less than or equal to that client's last successful number. The wrapper snapshots these numbers with the inner binary snapshot. It retains one number per client indefinitely. Limit client creation and authenticate IDs outside Raft. Reusing an ID or sending requests out of order can discard legitimate commands. Existing raw snapshots and command formats require migration before enabling the wrapper. External side effects still need idempotency.
 
 Run `bun run --cwd packages/raft test run test/integration/deduplication.spec.ts`. Tests exercise concurrent proposals, invalid input before proposal, distinct clients, old retries after restart, application failure and malformed snapshots.
+
+## Fast log backtracking
+
+A follower missing the previous index responds with its first missing index. For a mismatched term it provides that term and its earliest retained index. The leader jumps to the end of the matching local term or the suggested start. Missing or invalid hints retain the one-index retry behavior. Hints never advance matchIndex or confirm commitment. Requests preceding the retained log still trigger snapshot transfer.
+
+Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts -t "conflicting term"`. Tests cover short logs, both term-match cases, an oversized hint, fallback and non-mutating rejection.

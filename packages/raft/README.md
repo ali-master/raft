@@ -250,7 +250,7 @@ Request and response fields:
 | `PreVoteRequest`          | Prospective `term`, `candidateId`, `lastLogIndex`, `lastLogTerm`                                           |
 | `PreVoteResponse`         | Responder's `term`, boolean `voteGranted`                                                                  |
 | `AppendEntriesRequest`    | `term`, `leaderId`, `prevLogIndex`, `prevLogTerm`, `entries: LogEntry[]`, `leaderCommit`                   |
-| `AppendEntriesResponse`   | `term`, boolean `success`, `lastLogIndex`                                                                  |
+| `AppendEntriesResponse`   | `term`, boolean `success`, `lastLogIndex`, optional `conflictIndex` and `conflictTerm`                                                                  |
 | `InstallSnapshotRequest`  | `term`, `leaderId`, `lastIncludedIndex`, `lastIncludedTerm`, optional `configuration`, byte `offset`, `data: Buffer`, boolean `done` |
 | `InstallSnapshotResponse` | `term`                                                                                                     |
 | `TimeoutNowRequest`       | `term`, `leaderId`                                                                                         |

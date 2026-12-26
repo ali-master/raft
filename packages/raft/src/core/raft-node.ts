@@ -1334,10 +1334,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         // Leader advances its own commit index based on matchIndex from all (relevant) followers
         await this.advanceCommitIndex();
       } else {
-        // If AppendEntries fails because of log inconsistency, decrement nextIndex and retry.
-        // Per Raft: decrement nextIndex once per failed AppendEntries RPC.
-        const currentNext = this.nextIndex.get(peerId) ?? nextIndex;
-        this.nextIndex.set(peerId, Math.max(1, currentNext - 1));
+        this.nextIndex.set(peerId, this.log.retryIndex(nextIndex, response));
         // If it falls behind the first log index, the next attempt will send a snapshot.
         this.logger.info(
           `Log replication failed for peer ${peerId}, nextIndex decremented to ${this.nextIndex.get(peerId)}. Will retry or send snapshot.`,
@@ -2906,11 +2903,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           prevLogTerm: request.prevLogTerm,
           actualEntry: prevEntry,
         });
-        return {
-          term: this.currentTerm,
-          success: false,
-          lastLogIndex: this.log.getLastIndex(),
-        };
+        if (previousTerm === undefined)
+          return { ...reject(), conflictIndex: this.log.getLastIndex() + 1 };
+        let conflictIndex = request.prevLogIndex;
+        while (
+          conflictIndex > this.log.getFirstIndex() &&
+          this.log.getEntry(conflictIndex - 1)?.term === previousTerm
+        )
+          conflictIndex--;
+        return { ...reject(), conflictIndex, conflictTerm: previousTerm };
       }
     }
 

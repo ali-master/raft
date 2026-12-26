@@ -31,6 +31,21 @@ describe("raftLog", () => {
     raftLog = new RaftLog(mockRedis, "test-node", logger, config);
   });
 
+  it("backtracks across an entire conflicting term with a legacy fallback", async () => {
+    for (const term of [1, 2, 2, 4, 4, 4])
+      await raftLog.appendEntry(term, RaftCommandType.APPLICATION, {});
+    const reply = { term: 5, success: false, lastLogIndex: 8 };
+    expect(
+      raftLog.retryIndex(7, { ...reply, conflictTerm: 2, conflictIndex: 1 }),
+    ).toBe(4);
+    expect(
+      raftLog.retryIndex(7, { ...reply, conflictTerm: 3, conflictIndex: 2 }),
+    ).toBe(2);
+    expect(raftLog.retryIndex(7, { ...reply, conflictIndex: 3 })).toBe(3);
+    expect(raftLog.retryIndex(7, { ...reply, conflictIndex: 500 })).toBe(6);
+    expect(raftLog.retryIndex(7, reply)).toBe(6);
+  });
+
   describe("appendEntry", () => {
     it("should append entries with correct index", async () => {
       await raftLog.appendEntry(1, RaftCommandType.APPLICATION, {
