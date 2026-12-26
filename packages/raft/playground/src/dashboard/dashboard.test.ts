@@ -1,5 +1,5 @@
 import { sampleHistory, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent   } from "./model";
-import { leaderPartition } from "./chaos";
+import { stopPair, leaderPartition } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -372,4 +372,15 @@ test("Chaos Studio isolates the leader with a strict minority even for an even c
   expect(leaderPartition(["a","b","c","d","e"],"c")[0]).toEqual(["c","a"]);
   expect(()=>leaderPartition(["a","b","c"])).toThrow("leader");
   expect(()=>leaderPartition(["a","b"],"a")).toThrow("three");
+});
+
+test("stop pair awaits both stops and propagates partial failure",async()=>{
+  const stopped:string[]=[];
+  await expect(stopPair(["a","b","c"],async id=>{
+    if(id==="a") throw new Error("busy");
+    await Bun.sleep(5);
+    stopped.push(id);
+  })).rejects.toThrow("busy");
+  expect(stopped).toEqual(["b"]);
+  await expect(stopPair(["a"],async()=>{})).rejects.toThrow("Two");
 });

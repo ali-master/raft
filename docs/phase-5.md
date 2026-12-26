@@ -22,3 +22,7 @@ In a live, controllable dashboard, expand **Chaos Studio**. Actions immediately 
 ### Isolate leader
 
 Choose **Isolate leader** with at least three running nodes and an elected leader. This blocks both directions between a strict minority containing the leader and all other running nodes. Watch the majority elect a successor and then restore. The split uses node count, so use equal-weight voters. The partition test checks even and odd sizes, missing leaders and too few nodes. The existing split-network control still supports a two-way tie.
+
+### Stop two nodes
+
+Choose **Stop two nodes** to stop the first two running followers together. This keeps voting membership intact. A three-voter cluster will lose availability. Restore even if one stop fails. The paired stop test covers partial failure, waiting for both operations and rejecting insufficient followers.

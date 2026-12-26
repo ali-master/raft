@@ -15,7 +15,7 @@ import {
 import type { CommandOperation } from "./commands";
 import { DashboardMetrics } from "./metrics";
 
-import { scenarios, leaderPartition } from "./chaos";
+import { stopPair, scenarios, leaderPartition } from "./chaos";
 
 export class PlaygroundDashboard {
   readonly journal = new EventJournal();
@@ -460,6 +460,19 @@ export class PlaygroundDashboard {
   private async execute(action: string, nodeId?: string) {
     const leader = this.manager.getLeader();
     switch (action) {
+      case "stop-pair": {
+        await stopPair(
+          this.manager
+            .getAllNodes()
+            .filter(
+              (info) =>
+                info.node.isRunning() && info.node.getState() === "follower",
+            )
+            .map((info) => info.nodeId),
+          (id) => this.manager.stopNode(id),
+        );
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;
