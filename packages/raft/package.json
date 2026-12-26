@@ -80,6 +80,8 @@
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.6",
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/core": "2.12.0",
     "chalk": "^6.0.1",
     "ioredis": "^6.0.0",
     "msgpackr": "^1.12.1",
@@ -89,6 +91,7 @@
     "ws": "^8.22.0"
   },
   "devDependencies": {
+    "@opentelemetry/sdk-trace-base": "2.12.0",
     "@testcontainers/redis": "^12.2.1",
     "@types/opossum": "^8.1.9",
     "@types/ws": "^8.18.2",

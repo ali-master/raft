@@ -2,6 +2,7 @@ import {
   stageSnapshot,
   readSnapshotFile,
 } from "../persistence/snapshot-blocks";
+import { traceRpc } from "../monitoring/tracing";
 import { encodeArchive } from "../persistence/recovery-archive";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -3004,6 +3005,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async dispatchRequest(message: RaftRequest): Promise<RaftReply> {
+    return traceRpc(this.config, message.from, message.type, message, () =>
+      this.processRequest(message),
+    );
+  }
+
+  private async processRequest(message: RaftRequest): Promise<RaftReply> {
     const { type, payload } = message;
     if (!Number.isSafeInteger(payload?.term) || payload.term < 0)
       throw new RaftValidationException("Invalid RPC term");

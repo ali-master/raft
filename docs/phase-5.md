@@ -90,3 +90,21 @@ Compare creation events by node, term, included index, application byte count an
 In a live controlled session, open **WAL inspector** and choose **Read segments**. Expand individual reports for the last 16 persisted record headers. The index represents the entry index, snapshot boundary or metadata commit index. `GET /api/wal` uses `await node.getLog().inspectWAL()`. A disabled WAL yields no report. Payloads, votes, paths and checksums are excluded.
 
 The scan rereads every known segment, checks its metadata against the engine, decodes compressed records and verifies sizes and enabled checksums. Pending buffered writes are excluded. Concurrent rotation or writes can yield a changed or unreadable result. Retry when idle before diagnosing corruption. This is a read-only check, with no automatic repair. Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts` for disk corruption, payload isolation and tail limits. The Docker suite checks the three-node endpoint.
+
+## Distributed tracing
+
+Pass a tracer from your application's OpenTelemetry provider to each node.
+
+```ts
+import { trace } from "@opentelemetry/api";
+import { RaftNode } from "@usex/raft";
+
+const node = new RaftNode({
+  ...config,
+  tracer: trace.getTracer("orders.raft"),
+}, stateMachine);
+```
+
+Initialize the application's provider, context manager, sampling policy and exporter before starting the nodes. Shut down the provider after the nodes. Omitting `tracer` disables the instrumentation. Redis and custom transports share the optional W3C `traceparent` envelope field. Preserve this field in custom codecs. Only accept trace context from trusted cluster peers. The library sends no baggage or command bodies. Client and server spans use the RPC method and cluster, node and peer identifiers. RPC errors mark the span without exporting exception contents. Treat identifiers as operational metadata.
+
+Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts test/network` to check a remote AppendEntries parent, matching trace ID and attribute allowlist with a real in-memory SDK exporter. No external collector is needed.

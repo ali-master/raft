@@ -1,3 +1,8 @@
+import {
+  SimpleSpanProcessor,
+  InMemorySpanExporter,
+  BasicTracerProvider,
+} from "@opentelemetry/sdk-trace-base";
 import { vi, it, expect } from "vitest";
 import { rm, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,6 +12,10 @@ import type { RaftTransport, RaftReceiver } from "../../src";
 import { createTestConfig } from "../shared/test-utils";
 
 it("elects, replicates and reads over a supplied transport without Redis", async () => {
+  const exporter = new InMemorySpanExporter();
+  const provider = new BasicTracerProvider({
+    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  });
   const bus = new Map<string, RaftReceiver>();
   const dir = await mkdtemp(join(tmpdir(), "raft-trans-"));
   const ids = ["a", "b", "c"];
@@ -33,6 +42,7 @@ it("elects, replicates and reads over a supplied transport without Redis", async
       transport,
       electionTimeout: [3000, 6000],
     });
+    config.tracer = provider.getTracer("test");
     config.redis = { host: "127.0.0.1", port: 1 };
     config.persistence = {
       ...config.persistence,
@@ -83,4 +93,28 @@ it("elects, replicates and reads over a supplied transport without Redis", async
     await rm(dir, { recursive: true, force: true });
   }
   expect(bus.size).toBe(0);
+  await provider.forceFlush();
+  const spans = exporter.getFinishedSpans();
+  const server = spans.find(
+    (s) =>
+      s.name === "raft.append_entries" &&
+      s.attributes["raft.node"] === "b" &&
+      s.attributes["raft.peer"] === "a" &&
+      s.parentSpanContext?.isRemote,
+  );
+  expect(server).toBeDefined();
+  expect(
+    spans.some(
+      (s) =>
+        s.spanContext().spanId === server!.parentSpanContext!.spanId &&
+        s.spanContext().traceId === server!.spanContext().traceId,
+    ),
+  ).toBe(true);
+  for (const span of spans)
+    expect(Object.keys(span.attributes).sort()).toEqual([
+      "raft.cluster",
+      "raft.node",
+      "raft.peer",
+    ]);
+  await provider.shutdown();
 });

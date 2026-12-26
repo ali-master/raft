@@ -2,7 +2,10 @@ import type { RaftTransport } from "./transport";
 import type { RaftStorage } from "./storage";
 import type { LogLevel } from "../constants";
 
+import type { Tracer } from "@opentelemetry/api";
+
 export interface RaftConfiguration {
+  tracer?: Tracer;
   nodeId: string;
   clusterId: string;
   httpHost: string;

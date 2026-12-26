@@ -11,7 +11,12 @@ import type {
   AppendEntriesRequest,
 } from "./messages";
 
-export type RaftRequest = { clusterId: string; from: string; to: string } & (
+export type RaftRequest = {
+  traceparent?: string;
+  clusterId: string;
+  from: string;
+  to: string;
+} & (
   | { type: MessageType.VOTE_REQUEST; payload: VoteRequest }
   | { type: MessageType.PRE_VOTE_REQUEST; payload: PreVoteRequest }
   | { type: MessageType.APPEND_ENTRIES; payload: AppendEntriesRequest }

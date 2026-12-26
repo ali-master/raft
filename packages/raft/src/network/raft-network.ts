@@ -1,3 +1,4 @@
+import { traceRpc } from "../monitoring/tracing";
 import type Redis from "ioredis";
 import { performance } from "node:perf_hooks";
 import type {
@@ -136,6 +137,21 @@ export class RaftNetwork {
     messageType: MessageType,
     payload: object,
   ): Promise<T> {
+    return traceRpc(
+      this.config,
+      targetNodeId,
+      messageType,
+      undefined,
+      (headers) => this.sendRpc<T>(targetNodeId, messageType, payload, headers),
+    );
+  }
+
+  private async sendRpc<T>(
+    targetNodeId: string,
+    messageType: MessageType,
+    payload: object,
+    headers: { traceparent?: string },
+  ): Promise<T> {
     if (this.isShutdown) {
       throw new RaftNetworkException("Network is shut down");
     }
@@ -180,6 +196,7 @@ export class RaftNetwork {
             aborted,
             this.config.transport.request(
               {
+                ...headers,
                 clusterId: this.config.clusterId,
                 from: this.config.nodeId,
                 to: targetNodeId,
@@ -213,6 +230,7 @@ export class RaftNetwork {
       const targetQueueKey = `raft:cluster:${this.config.clusterId}:queue:${targetNodeId}`;
 
       const message = {
+        ...headers,
         from: this.config.nodeId,
         to: targetNodeId,
         type: messageType,
