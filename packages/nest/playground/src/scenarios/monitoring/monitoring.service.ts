@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { RaftService } from "@usex/raft-nestjs";
+import { OnLeaderElected, RaftService } from "@usex/raft-nestjs";
 import { EventBusService } from "../../shared/services/event-bus.service";
 import { MetricsService } from "../../shared/services/metrics.service";
 import { LoggerService } from "../../shared/services/logger.service";
@@ -13,7 +13,7 @@ export interface NodeHealth {
   status: "healthy" | "degraded" | "unhealthy";
   isLeader: boolean;
   state: string;
-  lastHeartbeat: Date;
+  lastHeartbeat?: Date;
   uptime: number;
   memory: NodeJS.MemoryUsage;
   cpu: number;
@@ -37,7 +37,7 @@ export interface RaftMetrics {
   votedFor?: string;
   appliedEntries: number;
   pendingEntries: number;
-  replicationLag: Map<string, number>;
+  replicationLag: Record<string, number>;
 }
 
 export interface ApplicationMetrics {
@@ -73,6 +73,8 @@ export interface ApplicationMetrics {
 export class MonitoringService {
   private readonly nodeId: string;
   private startTime: Date;
+  private readonly timer: ReturnType<typeof setInterval>;
+  private readonly subscription: { unsubscribe(): void };
   private metricsHistory: any[] = [];
   private eventHistory: any[] = [];
   private alertHistory: any[] = [];
@@ -87,10 +89,24 @@ export class MonitoringService {
     private readonly lockService: LockService,
     private readonly gameServerService: GameServerService,
   ) {
-    this.nodeId = process.env.NODE_ID || "unknown";
+    this.nodeId = this.raftService.getNode()!.getNodeId();
     this.startTime = new Date();
-    this.startMetricsCollection();
-    this.subscribeToEvents();
+    this.timer = this.startMetricsCollection();
+    this.subscription = this.subscribeToEvents();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+    this.subscription.unsubscribe();
+  }
+
+  @OnLeaderElected()
+  observeElection(event: {
+    nodeId: string;
+    timestamp: Date;
+    data: Record<string, unknown>;
+  }) {
+    this.eventBus.emit({ ...event, type: "raft.leader_elected" });
   }
 
   async getNodeHealth(): Promise<NodeHealth> {
@@ -101,7 +117,7 @@ export class MonitoringService {
       status: this.calculateHealthStatus(),
       isLeader: this.raftService.isLeader(),
       state: this.raftService.getState(),
-      lastHeartbeat: new Date(),
+      lastHeartbeat: this.raftService.getNode()!.getLastLeaderContact(),
       uptime,
       memory: process.memoryUsage(),
       cpu: this.getCpuUsage(),
@@ -109,34 +125,50 @@ export class MonitoringService {
   }
 
   async getClusterHealth(): Promise<ClusterHealth> {
-    const nodes = this.raftService.getClusterNodes();
-    const leaderNode = this.raftService.getLeaderId();
-
-    // In a real implementation, we'd check each node's health
-    const healthyNodes = nodes.length; // Simplified
-
+    const node = this.raftService.getNode()!;
+    const peers = node.getPeers();
+    const leaderNode = node.getLeaderId();
+    const timeout = node.getConfiguration().peerDiscovery?.peerTimeout ?? 30000;
+    let healthyNodes = 0;
+    let degradedNodes = 0;
+    for (const id of peers) {
+      const local = this.raftService.getNode(id);
+      if (local) {
+        if (local.isRunning()) healthyNodes++;
+        continue;
+      }
+      const lastSeen = node.getPeerInfo(id)?.lastSeen;
+      if (!lastSeen) degradedNodes++;
+      else if (Date.now() - lastSeen.getTime() <= timeout) healthyNodes++;
+    }
     return {
-      healthy: healthyNodes === nodes.length,
-      nodeCount: nodes.length,
+      healthy:
+        node.isRunning() &&
+        !!leaderNode &&
+        peers.length > 0 &&
+        healthyNodes === peers.length,
+      nodeCount: peers.length,
       leaderNode,
       healthyNodes,
-      degradedNodes: 0,
-      unhealthyNodes: 0,
+      degradedNodes,
+      unhealthyNodes: peers.length - healthyNodes - degradedNodes,
       lastElection: this.getLastElectionTime(),
       electionCount: this.getElectionCount(),
     };
   }
 
   async getRaftMetrics(): Promise<RaftMetrics> {
-    // These would come from the actual Raft implementation
+    const node = this.raftService.getNode()!;
+    const logIndex = node.getLog().getLastIndex();
+    const commitIndex = node.getCommitIndex();
     return {
-      logIndex: 0, // Placeholder
-      commitIndex: 0, // Placeholder
-      term: 0, // Placeholder
-      votedFor: undefined,
-      appliedEntries: 0,
-      pendingEntries: 0,
-      replicationLag: new Map(),
+      logIndex,
+      commitIndex,
+      term: node.getCurrentTerm(),
+      votedFor: node.getMetrics()?.votedFor ?? undefined,
+      appliedEntries: node.getLastApplied(),
+      pendingEntries: logIndex - commitIndex,
+      replicationLag: node.getReplicationLag(),
     };
   }
 
@@ -145,13 +177,21 @@ export class MonitoringService {
     const taskStats = await this.taskQueueService.getQueueStats();
     const lockStats = await this.lockService.getStats();
     const gameStats = await this.gameServerService.getStats();
+    const [hits, misses, acquired, released, completed] = await Promise.all([
+      this.metrics.counterTotal("cache_hits_total"),
+      this.metrics.counterTotal("cache_misses_total"),
+      this.metrics.counterTotal("locks_acquired_total"),
+      this.metrics.counterTotal("locks_released_total"),
+      this.metrics.counterTotal("tasks_processed_total", "completed"),
+    ]);
+    const minutes = (Date.now() - this.startTime.getTime()) / 60000;
 
     return {
       cache: {
         size: cacheStats.size,
-        hits: this.getMetricValue("cache_hits_total"),
-        misses: this.getMetricValue("cache_misses_total"),
-        hitRate: this.calculateHitRate(),
+        hits,
+        misses,
+        hitRate: hits + misses ? (100 * hits) / (hits + misses) : 0,
       },
       tasks: {
         total: taskStats.totalTasks,
@@ -159,19 +199,19 @@ export class MonitoringService {
         processing: taskStats.tasksByStatus["PROCESSING"] || 0,
         completed: taskStats.tasksByStatus["COMPLETED"] || 0,
         failed: taskStats.tasksByStatus["FAILED"] || 0,
-        throughput: this.calculateTaskThroughput(),
+        throughput: minutes > 0 ? completed / minutes : 0,
       },
       locks: {
         active: lockStats.activeLocks,
         expired: lockStats.expiredLocks,
-        acquired: this.getMetricValue("locks_acquired_total"),
-        released: this.getMetricValue("locks_released_total"),
+        acquired,
+        released,
       },
       games: {
         active: gameStats.gamesByState.inProgress,
         totalPlayers: gameStats.totalPlayers,
-        gamesCreated: this.getMetricValue("games_created_total"),
-        gamesFinished: this.getMetricValue("games_finished_total"),
+        gamesCreated: gameStats.totalGames,
+        gamesFinished: gameStats.gamesByState.finished,
       },
     };
   }
@@ -214,6 +254,7 @@ export class MonitoringService {
   }
 
   private calculateHealthStatus(): "healthy" | "degraded" | "unhealthy" {
+    if (!this.raftService.getNode()?.isRunning()) return "unhealthy";
     const memory = process.memoryUsage();
     const memoryUsagePercent = (memory.heapUsed / memory.heapTotal) * 100;
 
@@ -244,27 +285,6 @@ export class MonitoringService {
     return 100 - ~~((100 * totalIdle) / totalTick);
   }
 
-  private getMetricValue(_metricName: string): number {
-    // In a real implementation, this would query the metrics registry
-    return Math.floor(Math.random() * 1000); // Placeholder
-  }
-
-  private calculateHitRate(): number {
-    const hits = this.getMetricValue("cache_hits_total");
-    const misses = this.getMetricValue("cache_misses_total");
-    const total = hits + misses;
-
-    return total > 0 ? (hits / total) * 100 : 0;
-  }
-
-  private calculateTaskThroughput(): number {
-    // Tasks per minute
-    const completed = this.getMetricValue("tasks_processed_total");
-    const uptime = (Date.now() - this.startTime.getTime()) / 60000;
-
-    return uptime > 0 ? completed / uptime : 0;
-  }
-
   private calculateErrorRate(): number {
     // Simplified error rate calculation
     const errors = this.eventHistory.filter(
@@ -288,7 +308,7 @@ export class MonitoringService {
   }
 
   private startMetricsCollection() {
-    setInterval(async () => {
+    return setInterval(async () => {
       const snapshot = {
         timestamp: Date.now(),
         nodeHealth: await this.getNodeHealth(),
@@ -307,7 +327,7 @@ export class MonitoringService {
 
   private subscribeToEvents() {
     // Subscribe to all events for monitoring
-    this.eventBus.getAllEvents().subscribe((event) => {
+    return this.eventBus.getAllEvents().subscribe((event) => {
       this.eventHistory.push({
         ...event,
         timestamp: Date.now(),

@@ -460,6 +460,24 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     return this.lastApplied;
   }
 
+  public getLastLeaderContact(): Date | undefined {
+    return this.state === RaftState.FOLLOWER &&
+      this.getLeaderId() &&
+      this.lastLeaderContact
+      ? new Date(this.lastLeaderContact)
+      : undefined;
+  }
+
+  public getReplicationLag(): Record<string, number> {
+    if (this.state !== RaftState.LEADER) return {};
+    const last = this.log.getLastIndex();
+    return Object.fromEntries(
+      this.getPeers()
+        .filter((id) => id !== this.config.nodeId)
+        .map((id) => [id, Math.max(0, last - (this.matchIndex.get(id) ?? 0))]),
+    );
+  }
+
   public getMetrics(): RaftMetrics | undefined {
     return this.metrics.getMetrics(this.config.nodeId);
   }

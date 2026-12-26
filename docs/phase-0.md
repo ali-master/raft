@@ -111,3 +111,9 @@ Run `bun run --cwd packages/nest/playground test -t "task|queue"` to race two wo
 The game service checks membership and capacity during committed application. Join IDs distinguish concurrent attempts. Snapshots encode player maps as arrays and restore the active membership index, player dates and game dates. Archived games cannot remove a player's newer membership during cleanup.
 
 Run `bun run --cwd packages/nest/playground test -t "created game"`. Two players contend for one remaining slot. The test removes a player and restores both the game and its reverse lookup from a snapshot.
+
+## Playground monitoring
+
+The monitoring service reads term, log progress, application progress and leader replication lag from the node. Cluster health uses running local members and the configured discovery timeout for remote observations. It requires a leader. Application counters come from the registry and scenario state. Module shutdown clears timer and event subscriptions.
+
+Rebuild the core and run `bun run --cwd packages/nest/playground test -t "reports the actual Raft term|stopped cluster"`. Checks cover the elected node, a committed command, a measured cache miss and shutdown.

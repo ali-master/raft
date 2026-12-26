@@ -49,7 +49,6 @@ describe("Nest playground: committed application data", () => {
   let module: TestingModule;
   let raft: RaftService;
   let dataDir: string;
-  const intervals: ReturnType<typeof setInterval>[] = [];
 
   beforeAll(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "raft-nest-audit-"));
@@ -69,52 +68,38 @@ describe("Nest playground: committed application data", () => {
     };
     config.electionTimeout = [10000, 20000];
     config.peers = [config.nodeId];
-    // Capture constructor timers because cache and monitoring lack shutdown hooks.
-    const realSetInterval = globalThis.setInterval;
-    const timerSpy = vi.spyOn(globalThis, "setInterval").mockImplementation(((
-      ...args: Parameters<typeof setInterval>
-    ) => {
-      const timer = realSetInterval(...args);
-      intervals.push(timer);
-      return timer;
-    }) as typeof setInterval);
-    try {
-      module = await Test.createTestingModule({
-        imports: [
-          EventEmitterModule.forRoot(),
-          RaftModule.forRootAsync({
-            isGlobal: true,
-            inject: [ModuleRef],
-            useFactory: (modules: ModuleRef) => ({
-              ...config,
-              stateMachine: new PlaygroundStateMachine(modules),
-            }),
+    module = await Test.createTestingModule({
+      imports: [
+        EventEmitterModule.forRoot(),
+        RaftModule.forRootAsync({
+          isGlobal: true,
+          inject: [ModuleRef],
+          useFactory: (modules: ModuleRef) => ({
+            ...config,
+            stateMachine: new PlaygroundStateMachine(modules),
           }),
-          SharedModule,
-        ],
-        providers: [
-          EventProbe,
-          DistributedCacheService,
-          CacheEventHandler,
-          LockService,
-          LockEventHandler,
-          TaskQueueService,
-          TaskEventHandler,
-          GameServerService,
-          GameEventHandler,
-          MonitoringService,
-        ],
-      }).compile();
-      await module.init();
-      raft = module.get(RaftService);
-      await raft.forceElection();
-    } finally {
-      timerSpy.mockRestore();
-    }
+        }),
+        SharedModule,
+      ],
+      providers: [
+        EventProbe,
+        DistributedCacheService,
+        CacheEventHandler,
+        LockService,
+        LockEventHandler,
+        TaskQueueService,
+        TaskEventHandler,
+        GameServerService,
+        GameEventHandler,
+        MonitoringService,
+      ],
+    }).compile();
+    await module.init();
+    raft = module.get(RaftService);
+    await raft.forceElection();
   });
 
   afterAll(async () => {
-    for (const timer of intervals) clearInterval(timer);
     await module?.close();
     if (dataDir) await rm(dataDir, { recursive: true, force: true });
   });
@@ -261,6 +246,19 @@ describe("Nest playground: committed application data", () => {
     const node = raft.getNode()!;
     expect.soft(metrics.term).toBe(node.getCurrentTerm());
     expect(metrics.commitIndex).toBe(node.getCommitIndex());
+    expect(metrics.logIndex).toBe(node.getLog().getLastIndex());
+    expect(metrics.appliedEntries).toBe(node.getLastApplied());
+    expect(metrics.replicationLag).toEqual({});
+    const monitor = module.get(MonitoringService);
+    expect(await monitor.getClusterHealth()).toMatchObject({
+      healthy: true,
+      electionCount: 1,
+    });
+    const before = await monitor.getApplicationMetrics();
+    await module.get(DistributedCacheService).get("missing-metric");
+    const after = await monitor.getApplicationMetrics();
+    expect(after.cache.misses).toBe(before.cache.misses + 1);
+    expect(after.cache.hits).toBe(before.cache.hits);
   });
 
   async function adaptToSlowNetwork() {

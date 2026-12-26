@@ -272,7 +272,7 @@ All routes below use GET and return JSON with HTTP 200 unless marked otherwise.
 
 Use positive integers for history query values. HTTP success does not imply `healthy: true`.
 
-**Metric interpretation:** Raft counters here are currently hardcoded to zero. Several application counters/rates are randomly generated, and the reported heartbeat is a sampling timestamp. Process memory is real process data, but this response is not a verified per-node health signal. `/cluster/health` and `/monitoring/cluster/health` use different heuristics and can disagree. Do not use these demo values for alerts or capacity planning; the separate Observatory measures RPC traffic and identifies shared-process resource samples explicitly.
+Log and application indexes come directly from the node. Leaders report replication lag by peer ID. Followers report their last leader contact when available. Cluster health requires a running local node, a known leader and live local or recently observed remote voters. Discovery freshness cannot prove quorum. Cache and lock counters are local Prometheus totals. Task throughput is completions per minute since startup, and game counts cover retained games. Process memory and CPU are shared by all nodes in the process.
 
 ```bash
 curl -sS "$API/monitoring/health"

@@ -178,6 +178,17 @@ export class MetricsService {
     }
   }
 
+  async counterTotal(name: string, status?: string): Promise<number> {
+    const samples = await this.counters.get(name)?.get();
+    return (
+      samples?.values.reduce(
+        (sum, item) =>
+          !status || item.labels.status === status ? sum + item.value : sum,
+        0,
+      ) ?? 0
+    );
+  }
+
   async getMetrics(): Promise<string> {
     return register.metrics();
   }
