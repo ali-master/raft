@@ -1,5 +1,5 @@
 import type { RaftConfiguration } from "@usex/raft";
-import { LogLevel } from "../../../src";
+import { LogLevel } from "@usex/raft";
 
 export interface PlaygroundConfig {
   cluster: {

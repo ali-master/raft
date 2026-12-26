@@ -18,7 +18,7 @@ import { RecoveryShowcase } from "./showcases/recovery-scenarios";
 import { StressTestShowcase } from "./showcases/stress-test";
 import { InteractiveCLI } from "./interactive/cli";
 import { ClusterVisualizer } from "./visualization/cluster-visualizer";
-import { version as RaftVersion } from "../../package.json";
+import { version as RaftVersion } from "../package.json";
 import { runDashboard } from "./dashboard/main";
 
 console.log(

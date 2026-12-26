@@ -47,9 +47,19 @@ it("installs all package archives and resolves their public ESM and TypeScript e
     const imports = Object.keys(dependencies)
       .map((name, i) => `import * as p${i} from "${name}";`)
       .join("\n");
-    execFileSync(process.execPath, ["--input-type=module", "-e", imports], {
-      cwd,
-    });
+    const checkIdentity = `
+      import { createRequire } from "node:module";
+      import { strictEqual } from "node:assert";
+      import { RaftNode } from "@usex/raft";
+      strictEqual(RaftNode, createRequire(import.meta.url)("@usex/raft").RaftNode);
+    `;
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", imports + checkIdentity],
+      {
+        cwd,
+      },
+    );
     writeFileSync(join(cwd, "check.ts"), imports);
     execFileSync(
       resolve("node_modules/.bin/tsc"),

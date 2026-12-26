@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-otel",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/otel"
+  },
+  "description": "OpenTelemetry tracing and replica gauges for Raft",
   "license": "MIT",
   "type": "module",
   "files": [

@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-transport-grpc",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/transport-grpc"
+  },
+  "description": "Raft transport using gRPC and Protobuf frames",
   "license": "MIT",
   "type": "module",
   "files": [

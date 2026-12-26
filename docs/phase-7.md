@@ -96,9 +96,9 @@ Run against disposable data. Warm up independently, then call `await benchmark({
 
 Save the JSON and open two comparable reports in Observatory. The runner records wall duration, successful operations per second, counts and nearest-rank p50, p95 and p99 milliseconds for successes. All-failure runs report zero latency and throughput. Check failures first. This closed-loop runner caps iterations at one million and concurrency at 1,024. The test injects deterministic failures. A local smoke run also applied all 20 writes to a real single-voter node.
 
-## create-raft-app
+## @usex/create-raft-app
 
-Run `node packages/create-raft-app/dist/cli.js my-counter` from the built workspace or `create-raft-app my-counter` with the executable installed. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
+Use `npx @usex/create-raft-app@0.1.0 my-counter` or run `node packages/create-raft-app/dist/cli.js my-counter` from the built workspace. The executable is named `create-raft-app`. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
 
 Enter the project and run `bun start` twice with Node 22.22+ on PATH. The counter advances from 1 to 2 through a local SQLite database, Raft log and loopback TCP endpoint. Run only one process per directory. The starter is deliberately single-voter. The generator test creates a temporary app outside the workspace, rejects overwrite and verifies persistence across separate processes.
 
@@ -117,4 +117,4 @@ node --test packages/pack.mjs
 
 The archive check packs core and the 15 developer packages, creates a disposable external client and verifies ESM imports and TypeScript resolution with strict indexed access and exact optional properties. Before publication Bun needs overrides for the local @usex/raft and @usex/raft-cli archives in the consumer manifest. The test creates those overrides automatically. Registry access or a populated package cache is needed for third-party dependencies.
 
-The final local checks passed 564 tests including 300 core checks plus the opt-in MinIO case, 82 Nest, 31 Nest playground, 70 KV, one SDK, 43 dashboard, 15 live command, two Grafana, two operator and 17 developer package checks. The Helm rendering checks, Prometheus alert fixtures, bounded TLC model, negative control, clean build, local Chromium check, CLI and stdio checks were separate. These checks cover local installations and disposable infrastructure. The packages have not been released.
+The final local checks passed 564 tests including 300 core checks plus the opt-in MinIO case, 82 Nest, 31 Nest playground, 70 KV, one SDK, 43 dashboard, 15 live command, two Grafana, two operator and 17 developer package checks. The Helm rendering checks, Prometheus alert fixtures, bounded TLC model, negative control, clean build, local Chromium check, CLI and stdio checks were separate. These checks cover local installations and disposable infrastructure.

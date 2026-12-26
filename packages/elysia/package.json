@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-elysia",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/elysia"
+  },
+  "description": "Typed Raft node plugin for Elysia",
   "license": "MIT",
   "type": "module",
   "files": [

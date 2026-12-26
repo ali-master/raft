@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/cli"
+  },
+  "description": "Manage a local Raft Observatory from the command line",
   "license": "MIT",
   "type": "module",
   "files": [

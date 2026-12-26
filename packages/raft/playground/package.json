@@ -1,6 +1,19 @@
 {
   "name": "@usex/raft-playground",
-  "version": "1.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/raft/playground"
+  },
+  "license": "MIT",
+  "files": [
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "bin": {
+    "raft-observatory": "src/dashboard/main.ts"
+  },
   "description": "Executable Raft consensus scenarios, interactive CLI, and cluster visualizer",
   "type": "module",
   "scripts": {

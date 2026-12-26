@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-lock",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/lock"
+  },
+  "description": "Framework-independent distributed locks with Raft fencing tokens",
   "license": "MIT",
   "type": "module",
   "files": [

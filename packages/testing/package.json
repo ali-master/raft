@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-testing",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/testing"
+  },
+  "description": "Seeded three-voter Raft simulator for deterministic tests",
   "license": "MIT",
   "type": "module",
   "files": [

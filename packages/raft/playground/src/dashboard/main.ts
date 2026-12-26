@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 import Redis from "ioredis";
 import { ClusterManager } from "../utils/cluster-manager";
 import { DEFAULT_PLAYGROUND_CONFIG } from "../utils/config";

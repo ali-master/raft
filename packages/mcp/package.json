@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/mcp"
+  },
+  "description": "MCP server for Raft Observatory diagnostics and approved controls",
   "license": "MIT",
   "type": "module",
   "files": [

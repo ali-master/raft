@@ -71,7 +71,7 @@ export function createServer(
   client: Pick<Observatory, "status" | "action">,
   permissions: readonly string[] = [],
 ) {
-  const server = new McpServer({ name: "raft", version: "0.0.0" });
+  const server = new McpServer({ name: "raft", version: "0.1.0" });
   for (const [name, report] of Object.entries(reports))
     server.registerTool(
       name,

@@ -39,6 +39,10 @@ The [developer tools](./docs/phase-7.md) also live in [packages/](./packages/). 
 
 Build both application images from the repository root with a Docker builder that supports `COPY --parents`. The Dockerfiles preserve the paths of `packages/*/package.json` and `packages/*/playground/package.json` for Bun's frozen install.
 
+## Install from npm
+
+Use `npm install @usex/raft@0.1.0` for the core library or `npx @usex/create-raft-app@0.1.0 my-counter` to create a persistent SQLite example. The example uses Node 22.22.3 or later and Bun. For the dashboard, install `@usex/raft-playground` and run `raft-observatory` with Bun and a disposable Redis instance.
+
 ## Quick start
 
 Use **Bun 1.4.3 or later** and a disposable Redis instance. Run from the repository root:

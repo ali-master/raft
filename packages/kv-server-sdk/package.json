@@ -1,6 +1,17 @@
 {
   "name": "@usex/kv-server-sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "exports": {
+    ".": {
+      "types": "./lib/client/index.d.ts",
+      "default": "./lib/client/index.js"
+    },
+    "./configuration": {
+      "types": "./lib/configuration.d.ts",
+      "default": "./lib/configuration.js"
+    },
+    "./lib/*": "./lib/*"
+  },
   "description": "Open API SDK for kv-server, a distributed key-value store with Raft consensus.",
   "author": {
     "name": "Ali Torki",

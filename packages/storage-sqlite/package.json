@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-storage-sqlite",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/storage-sqlite"
+  },
+  "description": "SQLite persistence for Raft with Node.js and Bun",
   "license": "MIT",
   "type": "module",
   "files": [

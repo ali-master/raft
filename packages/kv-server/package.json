@@ -1,6 +1,6 @@
 {
   "name": "@usex/raft-kv-server",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Enterprise-grade Raft KV Server with encryption support",
   "license": "MIT",
   "author": {

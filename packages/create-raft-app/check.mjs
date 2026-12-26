@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { it } from "node:test";
-import { createApp } from "create-raft-app";
+import { createApp } from "@usex/create-raft-app";
 it("creates an independent app, refuses overwrite and resumes committed state", () => {
   const dir = mkdtempSync(join(tmpdir(), "raft-create-"));
   try {

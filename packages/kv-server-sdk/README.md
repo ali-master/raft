@@ -5,7 +5,7 @@
   <p><a href="../../README.md">Workspace</a> · <a href="../kv-server/README.md">KV server</a></p>
 </div>
 
-This workspace generates a Fetch client, TypeScript types, Zod validators, schemas, and response transformers from a running KV server. Generate the client before importing the package: generated code is not checked in.
+This workspace generates a Fetch client, TypeScript types, Zod validators, schemas, and response transformers from a running KV server. The npm archive includes the generated client. In a source checkout, generate the client before building.
 
 Regenerate against your server to get typed writes, string or null reads, key lists and deletion.
 
@@ -38,7 +38,7 @@ Run the examples below from `packages/kv-server-sdk`. After generation and compi
 bun add /absolute/path/to/raft/packages/kv-server-sdk
 ```
 
-In that consuming project, import operations from `@usex/kv-server-sdk` instead of `./src/client`. The package entry is `lib/client/index.js`, with declarations in `lib/client/index.d.ts`. This guide describes the workspace version, not an independently verified registry release.
+In that consuming project, import operations from `@usex/kv-server-sdk` instead of `./src/client`. The package entry is `lib/client/index.js`, with declarations in `lib/client/index.d.ts`. Use `@usex/kv-server-sdk/configuration` for the separate configuration watcher.
 
 Without `-i`, generation uses the configured hosted schema. Prefer an explicit URL to align client and server versions. Generation replaces `src/client` because `clean: true` is enabled. Keep handwritten application code outside that directory.
 

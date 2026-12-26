@@ -1,6 +1,12 @@
 {
   "name": "@usex/raft-hono",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ali-master/raft.git",
+    "directory": "packages/hono"
+  },
+  "description": "Typed Raft middleware for Hono",
   "license": "MIT",
   "type": "module",
   "files": [
