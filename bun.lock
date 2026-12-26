@@ -34,6 +34,10 @@
         "raft": "dist/cli.js",
       },
     },
+    "ecosystem/testing": {
+      "name": "@usex/raft-testing",
+      "version": "0.0.0",
+    },
     "packages/kv-server": {
       "name": "@usex/raft-kv-server",
       "version": "0.0.0",
@@ -223,6 +227,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@usex/raft": "workspace:*",
+        "@usex/raft-testing": "workspace:*",
         "blessed": "^0.1.81",
         "blessed-contrib": "^4.11.0",
         "bun-plugin-tailwind": "^0.1.2",
@@ -1510,6 +1515,8 @@
     "@usex/raft-nestjs-playground": ["@usex/raft-nestjs-playground@workspace:packages/nest/playground"],
 
     "@usex/raft-playground": ["@usex/raft-playground@workspace:packages/raft/playground"],
+
+    "@usex/raft-testing": ["@usex/raft-testing@workspace:ecosystem/testing"],
 
     "@vitest/coverage-istanbul": ["@vitest/coverage-istanbul@5.0.5", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.13", "@jridgewell/trace-mapping": "0.3.31", "@vitest/istanbul-lib-coverage": "^1.0.2", "@vitest/istanbul-lib-instrument": "^1.0.2", "@vitest/istanbul-lib-report": "^1.0.2", "@vitest/istanbul-lib-source-maps": "^1.0.2", "magicast": "^0.5.5", "obug": "^3.0.0", "tinyrainbow": "^3.2.0" }, "peerDependencies": { "vitest": "5.0.5" } }, "sha512-nmbE0+e1JSH9kYEoHGp/iKCQq6+TqwvQ4EcH2zKPULOIrY7rPHxDHsipYGGr+0xMDdzCy46F8zj3edz8dsqvdg=="],
 

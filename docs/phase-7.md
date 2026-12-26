@@ -8,3 +8,13 @@ The ESM packages under `ecosystem/` are local Bun workspaces. Run `bun install -
 Start the [local Observatory](phase-5.md) on a disposable cluster. Set `RAFT_URL` to its loopback origin if different from `http://127.0.0.1:3210`. Run `node ecosystem/cli/dist/cli.js status` for JSON or use the installed `raft` executable. Redirects and remote URLs are rejected. Only use this with a trusted local server.
 
 Commands that affect the session require a final `--confirm`. Use `raft transfer node-2 --confirm` or `raft snapshot --confirm`. The commands `start` and `stop` take a node ID. The commands `fail-leader` and `heal` act on the cluster. Server-side readiness, busy and observation-only checks still apply. On a timeout read status before retrying. The CLI test uses a loopback HTTP server. A live five-node smoke test also read status and created a snapshot.
+
+## @usex/raft-testing
+
+```ts
+import { simulate } from "@usex/raft-testing";
+const frames = simulate({ seed: 42, steps: 120, loss: 3, maxDelay: 2, reverseTies: false });
+if (frames.at(-1)?.issues.length) throw new Error("Safety check failed");
+```
+
+This is the [three-voter model](phase-5.md) used by Observatory. Record the entire input to reproduce the schedule. Steps range from 1 to 500, loss is a percentage, delay ranges from 1 to 30 ticks and seeds are unsigned 32-bit integers. Frames contain virtual time, isolation, local logs, roles, events and accumulated safety issues. The package check exercises deterministic replay. The playground suite also sweeps 2,000 scenarios. Use real nodes separately to test storage and networking.

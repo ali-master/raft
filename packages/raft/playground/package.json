@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@usex/raft": "workspace:*",
+    "@usex/raft-testing": "workspace:*",
     "blessed": "^0.1.81",
     "blessed-contrib": "^4.11.0",
     "bun-plugin-tailwind": "^0.1.2",
