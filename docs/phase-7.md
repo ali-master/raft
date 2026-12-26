@@ -90,3 +90,9 @@ Use `new Elysia().use(raft(node)).get("/internal/id", ({ raft }) => raft.getNode
 ## @usex/raft-fastify
 
 Import `raft` and run `await app.register(raft(node))` on Fastify 5 before registering dependent routes. Access the node with `app.getDecorator<typeof node>("raft")`. For isolation, register inside a child scope. The package check injects a request inside that scope and verifies that the parent has no raft decorator.
+
+## @usex/raft-bench
+
+Run against disposable data. Warm up independently, then call `await benchmark({ label: "baseline", workload: "three-voter-64B", iterations: 1000, concurrency: 4 }, i => leader.appendLog(command(i)))`. Pass a bounded operation that rejects on failure. Include topology, payload size and durability mode in the workload. Count and concurrency are added to the workload ID.
+
+Save the JSON and open two comparable reports in Observatory. The runner records wall duration, successful operations per second, counts and nearest-rank p50, p95 and p99 milliseconds for successes. All-failure runs report zero latency and throughput. Check failures first. This closed-loop runner caps iterations at one million and concurrency at 1,024. The test injects deterministic failures. A local smoke run also applied all 20 writes to a real single-voter node.

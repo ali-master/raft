@@ -27,6 +27,10 @@
         "vitest": "5.0.5",
       },
     },
+    "ecosystem/bench": {
+      "name": "@usex/raft-bench",
+      "version": "0.0.0",
+    },
     "ecosystem/cli": {
       "name": "@usex/raft-cli",
       "version": "0.0.0",
@@ -1624,6 +1628,8 @@
     "@usex/kv-server-sdk": ["@usex/kv-server-sdk@workspace:packages/kv-server-sdk"],
 
     "@usex/raft": ["@usex/raft@workspace:packages/raft"],
+
+    "@usex/raft-bench": ["@usex/raft-bench@workspace:ecosystem/bench"],
 
     "@usex/raft-cli": ["@usex/raft-cli@workspace:ecosystem/cli"],
 
