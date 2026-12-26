@@ -182,3 +182,9 @@ const restored = await recoverDisaster({
 Replay or validation failure discards that staging instance and tries the next source. Allocation or cleanup failure stops recovery. If no candidate succeeds inspect AggregateError.errors. The result contains the verified machine and zero-based source index. The caller owns the successful instance. This restores application state only. Provision fresh Raft membership separately, verify quorum and switch traffic after validation. Never inject a recovered machine into a live log or start a second writable cluster under the original identity.
 
 Run `bun run --cwd packages/raft test run test/integration/recovery.spec.ts test/integration/spec-compliance.spec.ts` to test fallback, failure isolation and point-in-time replay.
+
+## Phase verification
+
+Run the [workspace checks](phase-2.md#phase-verification), SDK tests, Docker command tests, MinIO tests and operator checks described above. For an isolated deployment drill, load tagged test images into Kind, provide disposable Redis and credentials, test the operator example and install a second release with the controller disabled. Verify that only the highest ordinal changes at partition 2, then set partition 0 and wait for all voters to become ready. Use a unique cluster name and a dedicated kubeconfig.
+
+The local drill used two three-voter clusters, separate PVCs and two tags of the same KV build. A fresh KV image built with the frozen lockfile also passed standalone readiness against disposable Redis. These checks do not establish compatibility between different production releases, storage classes, identity providers or managed KMS services. The recovery tests never overwrite a production cluster.
