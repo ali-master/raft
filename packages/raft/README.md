@@ -203,6 +203,7 @@ For a long-running service, call `stopAllNodes()` from its shutdown hook. Stoppi
 | `promoteLearner(id)` | `Promise<void>` | Confirm a fresh tail match and admit a learner as a voter via joint consensus. |
 | `getLearners()` | `string[]` | Non-voting replication targets. |
 | `changeClusterConfiguration(memberIds)` | `Promise<void>`    | Leader proposes joint and final configurations; current leader is automatically included. Serialize calls.                   |
+| `drain(targetPeerId?)` | `Promise<void>` | Reject new writes, wait for the leader tail, hand over leadership and stop. |
 | `transferLeadership(targetPeerId)`      | `Promise<void>`    | Running leader catches up another voting member and waits for confirmed handover.                                            |
 | `createSnapshot()`                      | `Promise<void>`    | Requests snapshot/compaction; observe the snapshot limitation above.                                                         |
 

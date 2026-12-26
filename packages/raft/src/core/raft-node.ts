@@ -176,6 +176,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private lastLeaderId: string | undefined;
   private lastLeaderTerm = 0;
   private leadershipTransferInProgress = false;
+  private draining = false;
   private messageLoop: Promise<void> | undefined;
   private electionInProgress = false;
   private readonly replications = new Map<string, Promise<void>>();
@@ -376,6 +377,50 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
   }
 
+  public async drain(targetPeerId?: string): Promise<void> {
+    if (!this.isRunning()) return;
+    if (
+      this.draining ||
+      this.electionInProgress ||
+      this.changingMembership ||
+      this.leadershipTransferInProgress ||
+      this.pendingConfiguration ||
+      this.activeConfiguration.oldPeers
+    )
+      throw new RaftValidationException(
+        "Cannot drain during a node transition",
+      );
+    this.draining = true;
+    try {
+      if (this.state === RaftState.LEADER) {
+        const voters = this.getPeers().filter(
+          (id) => id !== this.config.nodeId,
+        );
+        const target =
+          targetPeerId ??
+          voters
+            .filter((id) => this.peerDiscovery.getPeerInfo(id))
+            .sort(
+              (a, b) =>
+                (this.matchIndex.get(b) ?? 0) - (this.matchIndex.get(a) ?? 0),
+            )[0];
+        if (voters.length && !target)
+          throw new RaftValidationException(
+            "No available voter for leadership transfer",
+          );
+        await this.waitForLogEntryCommitment(
+          this.log.getLastIndex(),
+          this.config.network.replicationTimeout ??
+            this.config.network.requestTimeout,
+        );
+        if (target !== undefined) await this.transferLeadership(target);
+      }
+      await this.stop();
+    } finally {
+      this.draining = false;
+    }
+  }
+
   public async stop(): Promise<void> {
     this.clearTimers();
     this.redisListenerActive = false;
@@ -451,6 +496,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       );
     }
 
+    if (this.draining) throw new RaftValidationException("Node is draining");
     if (this.leadershipTransferInProgress)
       throw new RaftValidationException("Leadership transfer is in progress");
 
@@ -906,7 +952,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   private async startElection(triggeredByTimeoutNow = false): Promise<void> {
-    if (this.electionInProgress && !triggeredByTimeoutNow) return;
+    if (this.draining || (this.electionInProgress && !triggeredByTimeoutNow))
+      return;
     while (this.electionInProgress && this.redisListenerActive)
       await new Promise((resolve) => setTimeout(resolve, 10));
     if (!this.redisListenerActive || this.state === RaftState.LEADER) return;
@@ -2029,7 +2076,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async updateLearners(learners: string[]): Promise<void> {
     const payload = { newPeers: this.getPeers(), learners };
-    if (this.state !== RaftState.LEADER || !validMembership(payload))
+    if (
+      this.draining ||
+      this.state !== RaftState.LEADER ||
+      !validMembership(payload)
+    )
       throw new RaftValidationException(
         "A leader and valid learners are required",
       );
@@ -2117,6 +2168,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
 
     if (
+      this.draining ||
       this.changingMembership ||
       this.pendingConfiguration ||
       !this.activeConfiguration.newPeers ||

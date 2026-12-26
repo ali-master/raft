@@ -145,6 +145,25 @@ describe("playground regression paths", () => {
     expect(restored.value).toBe(11);
   }, 20000);
 
+  it("drains the leader only after handover and reopens writes on failed draining", async () => {
+    const { members, counters } = await cluster(3);
+    const leader = members.find((n) => n.getState() === RaftState.LEADER)!;
+    const target = members.find((n) => n !== leader)!;
+    await leader.appendLog(1);
+    await expect(leader.drain("not-a-member")).rejects.toThrow("voting member");
+    expect(leader.isRunning()).toBe(true);
+    await leader.appendLog(2);
+    const draining = leader.drain(target.getNodeId());
+    await expect(leader.appendLog(50)).rejects.toThrow("draining");
+    await draining;
+    expect(leader.isRunning()).toBe(false);
+    expect(target.getState()).toBe(RaftState.LEADER);
+    await target.appendLog(3);
+    expect(counters[members.indexOf(target)]!.value).toBe(6);
+    await leader.start();
+    await until(() => counters[members.indexOf(leader)]!.value === 6);
+  }, 20000);
+
   it("applies concurrent commands exactly once and transfers leadership", async () => {
     const { members, counters } = await cluster(3);
     const leader = members.find(

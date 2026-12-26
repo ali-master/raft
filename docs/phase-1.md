@@ -53,3 +53,11 @@ Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integr
 Set `network.maxPendingEntries` to a positive integer to bound the number of log entries waiting for application. The option is disabled by default. A leader rejects the next application write before allocating a log entry when the difference between its last log index and last applied index reaches the limit. No-op and membership traffic can continue. A timeout alone does not release capacity. Retry with backoff and the same client sequence number.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t backpressure`. A stalled state machine at a limit of one blocks the second write without growing the log. Completing application admits the next request.
+
+## Graceful node draining
+
+Call `await node.drain(targetPeerId)` before maintenance. A leader stops admitting writes and configuration changes, waits for its existing log tail to apply, then confirms leadership transfer before stopping. Omitting the target selects a discovered voter with the highest known replication position. A single voter can drain without a transfer. Followers stop directly. A failed transfer rejects and releases the admission gate. Check the current role before sending new traffic.
+
+Draining does not remove a voter. Maintain a live majority throughout maintenance and call `start()` to rejoin. A two-voter cluster loses write availability while either voter is down.
+
+Run `bun run --cwd packages/raft test run test/integration/playground-regressions.spec.ts -t drains`. The test exercises failed target selection, write rejection during handover, writes on the new leader and convergence after restarting the drained member.
