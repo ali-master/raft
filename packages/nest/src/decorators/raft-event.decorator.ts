@@ -122,3 +122,4 @@ export const OnSnapshotRequestReceived = () =>
 // Additional decorators for missing events
 export const OnLogCommitted = () => RaftEvent(RaftEventType.LOG_APPLIED);
 export const OnRaftError = () => RaftEvent(RaftEventType.ERROR_OCCURRED);
+export const OnLeadershipAcquired = OnLeaderElected;

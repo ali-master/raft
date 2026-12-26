@@ -13,3 +13,9 @@ Run `bun run --cwd packages/nest test run test/execution.spec.ts` for direct pro
 Use `@RequireQuorum() async inspect() { return this.view(); }` on async methods. Every invocation waits for a new leader ReadIndex, including application through the captured commit index. A missing quorum or a term change before invocation raises `ServiceUnavailableException`. Exceptions from the method itself propagate unchanged. The check covers entry only. It does not roll back side effects or prevent subsequent leadership changes.
 
 Run `bun run --cwd packages/nest test run test/execution.spec.ts` to exercise a partition, term change and stacked decorators.
+
+## Leadership acquisition
+
+Decorate a provider method with `@OnLeadershipAcquired() start(event: RaftEvent) { /* inspect event.data.term */ }`. Import the event type from `@usex/raft`. This name uses the existing local `OnLeaderElected` event. Choose one spelling per handler. The event fires at election time before the new leader has necessarily committed its first entry. Protect writes with their own preconditions. Event handlers are asynchronous notifications and their failures are logged.
+
+Run `bun run --cwd packages/nest test run test/leadership.spec.ts` for discovery, payload forwarding and listener teardown.
