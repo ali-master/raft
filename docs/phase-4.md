@@ -165,3 +165,9 @@ Listen for named `configuration` events from `GET /configuration/{service}/watch
 Protect the endpoint like configuration reads since it sends entire settings. Reconnecting to an older replica can yield a stale revision. Use the version list to audit missed changes.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### SDK hot reload
+
+The [SDK example](../packages/kv-server-sdk/README.md#live-configuration) uses `watchConfiguration` with a synchronous application validator. It keeps the latest valid, structured-cloneable result when an older event arrives or parsing fails. Use a fresh watcher for a different cluster. Shut it down explicitly.
+
+Run `bun run --cwd packages/kv-server-sdk build` and `bun run --cwd packages/kv-server-sdk test` to check version ordering, invalid documents, defensive copies and disposal. The client test uses an injected EventTarget. The server integration suite exercises the HTTP event stream separately.

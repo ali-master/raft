@@ -231,3 +231,21 @@ The package test command permits zero tests. The build prints a skip message whe
 ## License
 
 [MIT](../../LICENCE) · [Ali Torki](https://github.com/ali-master)
+
+## Live configuration
+
+Import the handwritten helper from `@usex/kv-server-sdk/lib/configuration.js`. It lives outside the generated client. In browsers it uses EventSource. On other runtimes provide a compatible connection via the optional `connect(url)` factory.
+
+```ts
+import { watchConfiguration } from "@usex/kv-server-sdk/lib/configuration.js";
+import { z } from "zod";
+
+const schema = z.object({ workers: z.number().int().positive() });
+const config = watchConfiguration("https://example.org/configuration/api/watch?environment=prod", {
+  parse: (document) => schema.parse(document),
+  onChange: (value) => resizePool(value.workers),
+  onError: (error) => reportError(error),
+});
+```
+
+Read a copy with `config.current()` and call `config.close()` on shutdown. The view is undefined until the first valid document. Use a synchronous validator that returns a structured-cloneable result. Reconnect and duplicate events at an older or equal revision leave the current value intact. The update callback runs after replacement. If the callback fails, reconcile downstream resources separately. Recreate the watcher if you deliberately switch to a different cluster history.

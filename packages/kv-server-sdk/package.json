@@ -14,8 +14,9 @@
     "directory": "packages/kv-server-sdk"
   },
   "main": "lib/client/index.js",
+  "files": ["lib"],
   "scripts": {
-    "build": "if [ -f src/client/index.ts ]; then tsc; else echo \"Skipping build: run generate:client first\"; fi",
+    "build": "tsc",
     "generate:client": "openapi-ts",
     "test": "vitest run --passWithNoTests",
     "release": "standard-version",
