@@ -27,6 +27,13 @@
         "vitest": "5.0.5",
       },
     },
+    "ecosystem/cli": {
+      "name": "@usex/raft-cli",
+      "version": "0.0.0",
+      "bin": {
+        "raft": "dist/cli.js",
+      },
+    },
     "packages/kv-server": {
       "name": "@usex/raft-kv-server",
       "version": "0.0.0",
@@ -1493,6 +1500,8 @@
     "@usex/kv-server-sdk": ["@usex/kv-server-sdk@workspace:packages/kv-server-sdk"],
 
     "@usex/raft": ["@usex/raft@workspace:packages/raft"],
+
+    "@usex/raft-cli": ["@usex/raft-cli@workspace:ecosystem/cli"],
 
     "@usex/raft-kv-server": ["@usex/raft-kv-server@workspace:packages/kv-server"],
 

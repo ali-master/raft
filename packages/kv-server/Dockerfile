@@ -1,6 +1,7 @@
 FROM oven/bun:1.4.3 AS base
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
+COPY ecosystem ./ecosystem
 COPY packages/raft/package.json ./packages/raft/
 COPY packages/nest/package.json ./packages/nest/
 COPY packages/kv-server/package.json ./packages/kv-server/

@@ -58,7 +58,8 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "packages/*/playground"
+    "packages/*/playground",
+    "ecosystem/*"
   ],
   "trustedDependencies": [
     "@swc/core",
