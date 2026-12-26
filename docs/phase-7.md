@@ -86,3 +86,7 @@ For all framework adapters the host starts a single node before serving requests
 ## @usex/raft-elysia
 
 Use `new Elysia().use(raft(node)).get("/internal/id", ({ raft }) => raft.getNodeId())` with the package's named raft export. Install the plugin before defining handlers that need the binding. The package check exercises the request handler and verifies that the node retains object identity.
+
+## @usex/raft-fastify
+
+Import `raft` and run `await app.register(raft(node))` on Fastify 5 before registering dependent routes. Access the node with `app.getDecorator<typeof node>("raft")`. For isolation, register inside a child scope. The package check injects a request inside that scope and verifies that the parent has no raft decorator.

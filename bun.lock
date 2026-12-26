@@ -47,6 +47,20 @@
         "elysia": "^1.4.0",
       },
     },
+    "ecosystem/fastify": {
+      "name": "@usex/raft-fastify",
+      "version": "0.0.0",
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+        "fastify-plugin": "^6.0.1",
+      },
+      "devDependencies": {
+        "fastify": "5.12.7",
+      },
+      "peerDependencies": {
+        "fastify": "^5.0.0",
+      },
+    },
     "ecosystem/hono": {
       "name": "@usex/raft-hono",
       "version": "0.0.0",
@@ -1614,6 +1628,8 @@
     "@usex/raft-cli": ["@usex/raft-cli@workspace:ecosystem/cli"],
 
     "@usex/raft-elysia": ["@usex/raft-elysia@workspace:ecosystem/elysia"],
+
+    "@usex/raft-fastify": ["@usex/raft-fastify@workspace:ecosystem/fastify"],
 
     "@usex/raft-hono": ["@usex/raft-hono@workspace:ecosystem/hono"],
 
