@@ -213,6 +213,7 @@ describe("Snapshot Functionality", () => {
     //@ts-ignore
     expect(leaderNode.latestSnapshotMeta).not.toBeNull();
     const leaderSnapshotMeta = (leaderNode as any).latestSnapshotMeta;
+    const snapshotConfiguration = leaderNode.getActiveConfiguration();
     const leaderSnapshotIndex = leaderSnapshotMeta?.lastIncludedIndex;
 
     await followerNode.start();
@@ -235,6 +236,7 @@ describe("Snapshot Functionality", () => {
     );
 
     const requestSent = sendInstallSnapshotSpy.mock.calls[0][1];
+    expect(requestSent.configuration).toEqual(snapshotConfiguration);
     expect(requestSent.lastIncludedIndex).toBeGreaterThanOrEqual(
       leaderSnapshotIndex,
     );

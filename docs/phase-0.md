@@ -167,3 +167,11 @@ Each cluster and node pair now owns a Redis hash. HKEYS and HGETALL read only th
 This is a storage layout change. See [migration instructions](../packages/kv-server/README.md) before upgrading. Unscoped legacy snapshots with contents are rejected. No raw application or unrelated keys are migrated or removed automatically.
 
 Run `bun run --cwd packages/kv-server test run` with Docker. Tests cover two application prefixes in one database, arbitrary field names, replacement, invalid input, unrelated keys, real HTTP calls and generated client behavior.
+
+## Voting configuration at the snapshot boundary
+
+New .snap files have a RAFT1 header covering index, term, committed voting configuration and a SHA-256 integrity check over metadata and application bytes. InstallSnapshot sends configuration separately and keeps the original application bytes. Restoring a snapshot installs its configuration before the retained log suffix takes effect. Invalid metadata, checksum failures and application restore errors stop startup.
+
+Legacy bare files and RPCs lack membership. They depend on the receiving node's persisted configuration. Preserve backups and generate a new snapshot while the original configuration is available before relying on snapshot-only recovery. Older binaries cannot read the new disk header.
+
+Run `bun run --cwd packages/raft test run test/snapshot.spec.ts test/integration/spec-compliance.spec.ts`. Tests change membership after snapshot creation, transfer the earlier voter set, restore joint voters without Redis, and reject damaged data.

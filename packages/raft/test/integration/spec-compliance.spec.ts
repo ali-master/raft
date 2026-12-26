@@ -1,5 +1,5 @@
 import { vi, it, expect, describe, afterEach } from "vitest";
-import { rm, mkdtemp } from "node:fs/promises";
+import { rm, mkdtemp, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RaftNode, RaftCommandType } from "../../src";
@@ -271,6 +271,43 @@ describe("Raft specification and durable state", () => {
       expect(restored.state.values).toEqual([5]);
     },
   );
+
+  it("restores snapshot voters after losing Redis and refuses damaged files", async () => {
+    const { node, config } = await createNode();
+    const configuration = {
+      oldPeers: [node.getNodeId(), "a"],
+      newPeers: [node.getNodeId(), "b"],
+    };
+    const request = {
+      term: 4,
+      leaderId: "a",
+      lastIncludedIndex: 3,
+      lastIncludedTerm: 3,
+      offset: 0,
+      data: Buffer.from("[42]"),
+      done: true,
+    };
+    await expect(
+      node.handleInstallSnapshot({
+        ...request,
+        configuration: { newPeers: [] },
+      }),
+    ).rejects.toThrow("membership");
+    await node.handleInstallSnapshot({ ...request, configuration });
+    expect(node.getActiveConfiguration()).toEqual(configuration);
+    await node.stop();
+    const { redis } = getGlobalRedisContext();
+    await redis.del(`${config.redis.keyPrefix}${config.nodeId}:state`);
+    const restored = await createNode(config);
+    expect(restored.node.getActiveConfiguration()).toEqual(configuration);
+    expect(restored.state.values).toEqual([42]);
+    await restored.node.stop();
+    await appendFile(
+      join(config.persistence.dataDir, "snapshot-3-3.snap"),
+      " ",
+    );
+    await expect(createNode(config)).rejects.toThrow(/snapshot|checksum/i);
+  });
 
   it("uses the latest received membership configuration before its commit", async () => {
     const { node } = await createNode();

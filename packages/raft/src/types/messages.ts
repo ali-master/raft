@@ -1,4 +1,4 @@
-import type { LogEntry } from "./log";
+import type { LogEntry, ConfigurationChangePayload } from "./log";
 
 export interface VoteRequest {
   term: number;
@@ -34,6 +34,7 @@ export interface InstallSnapshotRequest {
   leaderId: string;
   lastIncludedIndex: number;
   lastIncludedTerm: number;
+  configuration?: ConfigurationChangePayload;
   offset: number;
   data: Buffer;
   done: boolean;

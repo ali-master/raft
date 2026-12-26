@@ -1,10 +1,8 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import Redis from "ioredis";
-import {
-  validateAdaptiveParameters
-  
-} from "../adaptive/adaptive-consensus";
-import type {AdaptiveParameters} from "../adaptive/adaptive-consensus";
+import { validateAdaptiveParameters } from "../adaptive/adaptive-consensus";
+import type { AdaptiveParameters } from "../adaptive/adaptive-consensus";
 import { RaftEvent, RaftCommandType } from "../types";
 import type {
   VoteResponse,
@@ -37,6 +35,46 @@ import { RaftNetwork } from "../network";
 import { RaftLog } from "./raft-log";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+
+function encodeSnapshot(
+  data: Buffer,
+  configuration: ConfigurationChangePayload,
+  index: number,
+  term: number,
+): Buffer {
+  const header = JSON.stringify({ index, term, configuration });
+  const digest = createHash("sha256").update(header).update(data).digest("hex");
+  return Buffer.concat([Buffer.from(`RAFT1 ${digest} ${header}\n`), data]);
+}
+
+function decodeSnapshot(bytes: Buffer, index: number, term: number) {
+  // Legacy files contained only the application's bytes.
+  if (bytes.subarray(0, 6).toString() !== "RAFT1 ")
+    return { data: bytes, configuration: undefined };
+  const end = bytes.indexOf(10);
+  const data = bytes.subarray(end + 1);
+  const match = /^RAFT1 ([a-f0-9]{64}) (.+)$/.exec(
+    bytes.toString("utf8", 0, end),
+  );
+  const header = match?.[2];
+  if (
+    !header ||
+    createHash("sha256").update(header).update(data).digest("hex") !==
+      match?.[1]
+  )
+    throw new RaftStorageException("Invalid snapshot checksum");
+  const metadata = JSON.parse(header);
+  if (
+    metadata.index !== index ||
+    metadata.term !== term ||
+    !validMembership(metadata.configuration)
+  )
+    throw new RaftStorageException("Invalid snapshot metadata");
+  return {
+    data,
+    configuration: metadata.configuration as ConfigurationChangePayload,
+  };
+}
 
 function validMembership(value: unknown): value is ConfigurationChangePayload {
   if (!value || typeof value !== "object" || !("newPeers" in value))
@@ -1294,7 +1332,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         : null;
 
       await fs.mkdir(snapshotDir, { recursive: true });
-      await fs.writeFile(`${snapshotFilePath}.tmp`, snapshotData);
+      await fs.writeFile(
+        `${snapshotFilePath}.tmp`,
+        encodeSnapshot(
+          snapshotData,
+          this.committedConfiguration,
+          lastIncludedIndex,
+          lastIncludedTerm,
+        ),
+      );
       await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
       this.logger.info("Snapshot saved to disk", {
@@ -1403,7 +1449,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       this.latestSnapshotMeta;
 
     try {
-      const snapshotData = await fs.readFile(filePath);
+      const { data: snapshotData, configuration } = decodeSnapshot(
+        await fs.readFile(filePath),
+        lastIncludedIndex,
+        lastIncludedTerm,
+      );
       this.logger.info(
         `Read snapshot data from ${filePath} for peer ${peerId}`,
         { size: snapshotData.length },
@@ -1415,6 +1465,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         lastIncludedIndex,
         lastIncludedTerm,
         offset: 0,
+        configuration,
         data: snapshotData,
         done: true,
       };
@@ -1528,7 +1579,21 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         const snapshotFilePath = path.join(snapshotDir, snapshotFileName);
 
         await fs.mkdir(snapshotDir, { recursive: true });
-        await fs.writeFile(`${snapshotFilePath}.tmp`, request.data);
+        const configuration =
+          request.configuration === undefined
+            ? this.committedConfiguration
+            : request.configuration;
+        if (!validMembership(configuration))
+          throw new RaftValidationException("Invalid snapshot membership");
+        await fs.writeFile(
+          `${snapshotFilePath}.tmp`,
+          encodeSnapshot(
+            request.data,
+            configuration,
+            request.lastIncludedIndex,
+            request.lastIncludedTerm,
+          ),
+        );
         await fs.rename(`${snapshotFilePath}.tmp`, snapshotFilePath);
 
         this.latestSnapshotMeta = {
@@ -1541,6 +1606,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         });
 
         await this.stateMachine.applySnapshot(request.data);
+        this.committedConfiguration = configuration;
         this.logger.info("Applied snapshot to state machine", {
           lastIncludedIndex: request.lastIncludedIndex,
         });
@@ -1629,9 +1695,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       if (latestSnapshotFile) {
         const filePath = path.join(snapshotDir, latestSnapshotFile);
         this.logger.info("Found latest snapshot file", { filePath });
-        const snapshotData = await fs.readFile(filePath);
+        const { data: snapshotData, configuration } = decodeSnapshot(
+          await fs.readFile(filePath),
+          maxLastIncludedIndex,
+          maxLastIncludedTerm,
+        );
 
         await this.stateMachine.applySnapshot(snapshotData);
+        if (configuration) this.committedConfiguration = configuration;
         this.logger.info("Applied snapshot from disk to state machine", {
           lastIncludedIndex: maxLastIncludedIndex,
           lastIncludedTerm: maxLastIncludedTerm,
@@ -1668,7 +1739,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         error,
         directory: snapshotDir,
       });
-      // If loading snapshot fails, proceed without it, Raft will recover via log or from leader.
+      throw error;
     }
   }
 
