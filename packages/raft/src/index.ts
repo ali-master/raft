@@ -20,10 +20,9 @@ export {
   type ClientRequest,
   DeduplicatingStateMachine,
 } from "./core/deduplicating-state-machine";
-// Core exports
 export { MultiRaft } from "./core/multi-raft";
-
 export { RaftNode, type ReadConsistency } from "./core/raft-node";
+
 // Exceptions
 export {
   RaftConfigurationException,
@@ -36,8 +35,10 @@ export {
   RaftTimeoutException,
   RaftValidationException,
 } from "./exceptions";
-
 export { RaftMetricsCollector } from "./monitoring/metrics-collector";
+
+// Core exports
+export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";
 
 export { RaftEngine as RaftConsensusLibrary } from "./raft-engine";

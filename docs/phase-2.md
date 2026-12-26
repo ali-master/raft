@@ -7,3 +7,19 @@ Assign a caller-owned `RaftStorage` to `config.storage` before constructing a no
 The storage adapter handles hard state and entries. Transport, peer discovery, the optional file WAL and application snapshots have separate lifecycles. The WAL is the primary recovery source when enabled. Switching the adapter does not migrate existing data. Stop writes and restore a matching backup before switching. With WAL disabled, startup sorts stored entries and rejects index gaps.
 
 Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts test/core/raft-log.spec.ts`. With WAL disabled the adapter test checks term persistence, log compaction, snapshot-plus-suffix restart and absence of consensus state in the transport Redis database.
+
+## SQLite
+
+```ts
+import { Database } from "bun:sqlite"
+import { SQLiteStorage } from "@usex/raft"
+
+const db = new Database("node-a.sqlite", { create: true })
+db.run("PRAGMA synchronous = FULL")
+config.storage = new SQLiteStorage(db)
+// Construct and run the node. Stop it before closing this database.
+```
+
+The adapter creates one table named raft_storage, binds all key/value parameters, and deletes multiple keys in one statement. Use an independent database per node and a writable persistence directory. The caller owns the database and must call `db.close()` after shutdown. The adapter does synchronous database I/O and expects SQLite JSON functions. SQLite replaces Redis persistence. A Redis transport still requires Redis.
+
+Run `bun run --cwd packages/raft test run test/integration/storage.spec.ts -t SQLite`. This opens a real database, verifies consensus restart, closes and reopens the file, checks prefix matching with literal wildcard characters, and deletes multiple keys. Node.js consumers can import the core without loading bun:sqlite.

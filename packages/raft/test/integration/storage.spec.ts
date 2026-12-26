@@ -1,9 +1,10 @@
+import { Database } from "bun:sqlite";
+import { SQLiteStorage, RaftNode  } from "../../src";
 import { rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi, it, expect } from "vitest";
-import {  RaftNode } from "../../src";
-import type {RaftStorage} from "../../src";
+import type { RaftStorage } from "../../src";
 import { createTestConfig } from "../shared/test-utils";
 import { getGlobalRedisContext } from "../shared/test-setup";
 
@@ -16,7 +17,7 @@ async function exerciseStorage(storage: RaftStorage) {
     peers: [id],
     storage,
   });
-  config.redis.keyPrefix = `${id  }:`;
+  config.redis.keyPrefix = `${id}:`;
   config.persistence = {
     ...config.persistence,
     walEnabled: false,
@@ -37,14 +38,14 @@ async function exerciseStorage(storage: RaftStorage) {
     await node.start();
     await node.forceElection();
     await node.appendLog(1);
-    const prefix = `${id  }:${  id  }:`;
-    expect(await storage.get(`${prefix  }state`)).toBeTruthy();
-    expect(await storage.keys(`${prefix  }log:*`)).toHaveLength(2);
+    const prefix = `${id}:${id}:`;
+    expect(await storage.get(`${prefix}state`)).toBeTruthy();
+    expect(await storage.keys(`${prefix}log:*`)).toHaveLength(2);
     expect(
-      await getGlobalRedisContext().redis.get(`${prefix  }state`),
+      await getGlobalRedisContext().redis.get(`${prefix}state`),
     ).toBeNull();
     await node.createSnapshot();
-    expect(await storage.keys(`${prefix  }log:*`)).toHaveLength(0);
+    expect(await storage.keys(`${prefix}log:*`)).toHaveLength(0);
     await node.appendLog(2);
     const term = node.getCurrentTerm();
     await node.stop();
@@ -73,4 +74,29 @@ it("persists hard state and the log in the supplied adapter", async () => {
   };
   await exerciseStorage(storage);
   expect(storage.del).toHaveBeenCalled();
+});
+
+it("persists the SQLite adapter after closing and reopening a real file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "raft-sqlite-"));
+  const file = join(dir, "node.sqlite");
+  let db = new Database(file, { create: true });
+  try {
+    const storage = new SQLiteStorage(db);
+    await exerciseStorage(storage);
+    await storage.set("k%_:الف", "سلام");
+    await storage.set("k12:other", "x");
+    await storage.set("k%_:الف", "updated");
+    db.close();
+    db = new Database(file);
+    const reopened = new SQLiteStorage(db);
+    expect(await reopened.keys("k%_:*")).toEqual(["k%_:الف"]);
+    expect(await reopened.get("k%_:الف")).toBe("updated");
+    await reopened.del("k%_:الف", "k12:other");
+    expect(await reopened.get("k%_:الف")).toBeNull();
+    expect(await reopened.get("k12:other")).toBeNull();
+    await expect(reopened.keys("invalid")).rejects.toThrow("wildcard");
+  } finally {
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
