@@ -1,10 +1,18 @@
+import { IsNotEmpty, IsString } from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
 import { Controller, Get, Post, Delete, Param, Body } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from "@nestjs/swagger";
 import { ClusterService } from "./cluster.service";
 import { RaftService } from "@usex/raft-nestjs";
 
-class AddNodeDto {
+export class AddNodeDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   nodeId: string;
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   endpoint: string;
 }
 

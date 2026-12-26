@@ -1,4 +1,13 @@
 import {
+  Allow,
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  Min,
+  ValidateIf,
+} from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
+import {
   Controller,
   Get,
   Post,
@@ -12,18 +21,38 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from "@nestjs/swagger";
 import { LockService, LockRequest } from "./lock-service.service";
 
-class AcquireLockDto {
+export class AcquireLockDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   owner: string;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   ttl?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @Allow()
   metadata?: any;
 }
 
-class ReleaseLockDto {
+export class ReleaseLockDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   owner: string;
 }
 
-class RenewLockDto {
+export class RenewLockDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   owner: string;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   ttl?: number;
 }
 

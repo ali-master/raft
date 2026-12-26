@@ -1,4 +1,14 @@
 import {
+  IsDefined,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  Min,
+  ValidateIf,
+} from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
+import {
   Controller,
   Get,
   Post,
@@ -16,25 +26,54 @@ import {
   TaskPriority,
 } from "./task-queue.service";
 
-class CreateTaskDto {
+export class CreateTaskDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   type: string;
+  @ApiProperty({ required: true })
+  @IsDefined()
   payload: any;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @IsEnum(TaskPriority)
   priority?: TaskPriority;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
   maxRetries?: number;
 }
 
-class UpdateTaskStatusDto {
+export class UpdateTaskStatusDto {
+  @ApiProperty({ required: true })
+  @IsEnum(TaskStatus)
   status: TaskStatus;
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   workerId: string;
 }
 
-class CompleteTaskDto {
+export class CompleteTaskDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   workerId: string;
+  @ApiProperty({ required: true })
+  @IsDefined()
   result: any;
 }
 
-class FailTaskDto {
+export class FailTaskDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   workerId: string;
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   error: string;
 }
 

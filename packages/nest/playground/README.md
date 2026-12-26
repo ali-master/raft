@@ -7,7 +7,7 @@
 
 This private workspace runs a NestJS HTTP and Socket.IO application with cache, task queue, lock, game, and monitoring examples. It is an executable teaching application, not a package to install as a production cache or lock manager.
 
-**Current limits:** read endpoints and monitoring connections can be explored immediately. Most JSON mutation DTOs have no validation decorators, so the application's whitelist rejects their fields with HTTP 400. Application event delivery and replay also have unresolved data-integrity issues. The reference below distinguishes handler contracts from verified persistence; a successful proposal is not proof that an application record exists.
+**Current limits.** Reads use local state. A partition can make a read stale. The application state machine applies committed commands and restores snapshots. Treat the examples as demonstrations.
 
 For a complete working custom state-machine integration, use the [NestJS package guide](../README.md#use-your-own-state-machine). For live cluster experiments, measured RPC metrics, and leader-to-node tasks, use [Raft Observatory](../../raft/playground/README.md).
 
@@ -107,7 +107,7 @@ No application authentication or authorization guard is installed by default. `o
 
 Send JSON bodies with `Content-Type: application/json`. Dates in HTTP responses are ISO strings. Reads inspect local application state without a linearizable-read barrier. Writes generally require the leader; a follower returns a 400 error identifying the known leader instead of forwarding the request.
 
-The route tables give the **handler's success response**. A DTO validation error can prevent the handler from running. This exact cache request currently reproduces the problem:
+The application validates request bodies before calling services. For example, send this request to a leader.
 
 ```bash
 curl -i "$API/cache/readme:greeting" \
@@ -115,18 +115,7 @@ curl -i "$API/cache/readme:greeting" \
   -d '{"value":"hello","ttl":60}'
 ```
 
-```json
-{
-  "message": [
-    "property value should not exist",
-    "property ttl should not exist"
-  ],
-  "error": "Bad Request",
-  "statusCode": 400
-}
-```
-
-This is not an invalid payload according to the intended cache contract. The DTO lacks validation metadata while the global pipe uses `whitelist: true` and `forbidNonWhitelisted: true`. Cache/task/lock/game DTOs and the add-node DTO share that issue; their Swagger schemas also omit fields. Do not work around it by sending empty objects or removing global validation: required inputs would then go unchecked.
+A valid request uses a non-null JSON value and an optional positive integer TTL in seconds. Expect HTTP 201. Adding an undeclared field or using a zero TTL produces HTTP 400. Task priority is an integer from 0 to 3. Retry counts are non-negative integers. Game positions require numeric x and y coordinates.
 
 The playground supplies an application state machine. Cache operations apply through the committed log, and cache snapshots preserve versions and expiration times. A local read may lag the leader.
 
@@ -162,7 +151,7 @@ A node summary has `id`, `state`, `isLeader`, `endpoint`, `lastSeen`, and `statu
 | `GET /cache/size`    | —                                 | 200, `{ size }`                                                                       |
 | `GET /cache/stats`   | —                                 | Node/leader identity, size, memory estimate, expiry/TTL counts, oldest/newest entries |
 
-Reserve route names `stats`, `keys`, `size`, and `all` rather than using them as application keys. The intended flow is set → read → list → delete → verify `found: false`; the write example above currently stops at DTO validation. A `null` value is not a useful way to distinguish presence because the read wrapper uses null to represent absence.
+Reserve route names `stats`, `keys`, `size`, and `all` rather than using them as application keys. The intended flow is set → read → list → delete → verify `found: false`. A `null` value is not a useful way to distinguish presence because the read wrapper uses null to represent absence.
 
 ```bash
 curl -sS "$API/cache/readme:greeting"
@@ -189,9 +178,9 @@ Priority values: `LOW=0`, `NORMAL=1`, `HIGH=2`, `CRITICAL=3`. Creation defaults 
 
 A task contains `id`, `type`, `payload`, `priority`, `status`, `retries`, `maxRetries`, `createdAt`, and `updatedAt`. Later states can add `assignedTo`, `startedAt`, `completedAt`, `failedAt`, `result`, and `error`.
 
-The intended worker sequence is create → assign next pending task → mark `PROCESSING` → complete or fail. Assignment chooses the highest pending priority. Failure requeues while retries remain, then marks the task failed. This package does not execute arbitrary task payloads: a worker application must perform the work. Because state delivery/replay is incomplete, do not rely on it for durable delivery or exactly-once processing.
+The intended worker sequence is create → assign next pending task → mark `PROCESSING` → complete or fail. Assignment chooses the highest pending priority. Failure requeues while retries remain, then marks the task failed. This package does not execute arbitrary task payloads: a worker application must perform the work. Task replay restores dates and indexes. Workers still need idempotent handlers for external effects.
 
-Example creation body (currently subject to the validation issue above):
+Example creation body
 
 ```json
 {
@@ -230,7 +219,7 @@ Intended acquisition body:
 { "owner": "worker-1", "ttl": 30, "metadata": { "jobId": "job-42" } }
 ```
 
-The intended flow is acquire → verify ownership → do work → renew if needed → release with the same owner. Release requires a JSON body even though its method is DELETE. The DTO/event-delivery limitations prevent treating this example as a distributed mutual-exclusion guarantee. It also has no fencing token for external resources. A renewal response without a new TTL can retain an old displayed expiry even when the operation reuses the previous TTL.
+The intended flow is acquire → verify ownership → do work → renew if needed → release with the same owner. Release requires a JSON body even though its method is DELETE. Use fencing at external resources. The demo lock has no fencing token.
 
 ## Game API
 
@@ -252,7 +241,7 @@ Game states are `WAITING`, `STARTING`, `IN_PROGRESS`, `PAUSED`, and `FINISHED`. 
 
 Detailed games include `players` as a JSON array, `settings`, `worldState`, and optional start/finish/winner fields. A player has `id`, `name`, `score`, `position`, `health`, `joinedAt`, `lastSeen`, and `isActive`. Initial score is 0 and health is 100.
 
-Intended flow: create a game → join two players → start → update players/world → finish. Verify the game after creation before continuing: the current service can return a created object without an applied game record. Missing games in join/start produce 404; invalid state, capacity, or insufficient players produce 400. Create/join/update DTOs also have the validation limitation described above.
+Intended flow: create a game → join two players → start → update players/world → finish. Missing games in join/start produce 404. Invalid state, capacity, or insufficient players produce 400.
 
 ## Monitoring API
 
@@ -357,7 +346,7 @@ The core `RaftModule` and existing shared/event providers must remain registered
 
 Configuration fields are `enabled`, `adaptationInterval`, `latencyThreshold`, `throughputThreshold`, `learningRate`, `minElectionTimeout`, `maxElectionTimeout`, `minHeartbeatInterval`, `maxHeartbeatInterval`, `networkQualityWeight`, `throughputWeight`, `stabilityWeight`, and `performanceDegradationThreshold`. Timeouts/intervals/latency use milliseconds; throughput uses operations per second. The [Nest package reference](../README.md#adaptiveconsensusservice) lists every default and service method.
 
-Use learning rate in `[0,1]`, minimums below maximums, and scoring weights summing to 1. The configuration and force DTOs also lack whitelist metadata. Furthermore, computed timing parameters are not applied to the live Raft node, some measurements are synthetic, and configured bounds are not fully enforced. This module is an adaptation experiment, not a live performance controller. The force request's `reason` and `immediate` fields are logged; `immediate` does not select a different execution mode.
+Use learning rate in `[0,1]`, minimums below maximums, and scoring weights summing to 1. The service applies validated timing settings to running nodes. Simulation inputs remain separate from observed metrics. The force request's `reason` and `immediate` fields are logged; `immediate` does not select a different execution mode.
 
 Its Socket.IO namespace is `/adaptive-consensus`:
 
@@ -408,10 +397,10 @@ Legacy `start:dashboard` and `start:cli` target missing entry points; `start:mon
 | ---------------------------------------------- | ------------------------------------------------------------------------------- |
 | Constructor dependency is undefined            | Build with the TypeScript compiler and run the compiled app with Bun            |
 | Redis connection fails                         | Check exported host/port and the dedicated Redis container                      |
-| `property ... should not exist`                | Current DTO validation bug, not a need to rename valid fields                   |
-| Mutation says it succeeded but a read is empty | Current application event/state-machine integration issue; readback is required |
+| `property ... should not exist` | Remove unknown fields from the request body. |
+| A local read is empty | Check the node, applied index and expiration time. |
 | Node count remains 1 with three processes      | Engine registry is process-local; this endpoint is not global membership        |
-| Health endpoints disagree                      | Different demo heuristics and placeholder metrics                               |
+| Health endpoints disagree                      | Check local registration and the running nodes                               |
 | Adaptive routes return 404                     | Module is not imported by the default application                               |
 | A date method fails during replay              | JSON persistence does not restore `Date` instances automatically                |
 
@@ -421,7 +410,7 @@ bun run build
 bun run test
 ```
 
-The test suite contains unresolved data-integrity cases. The [audit](../../../docs/raft-spec-audit.md#nest-and-application-data) explains their scope; it is historical validation, not a promise that all scenarios pass. This guide documents the existing behavior without disabling validation or disguising failures.
+See [Phase 0 regression checks](../../../docs/phase-0.md) for request validation, application replay, monitoring and adaptive configuration coverage.
 
 ## License
 

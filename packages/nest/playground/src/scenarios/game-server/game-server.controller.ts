@@ -1,4 +1,18 @@
 import {
+  Allow,
+  IsArray,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsObject,
+  IsString,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
+import { Type } from "class-transformer";
+import {
   Controller,
   Get,
   Post,
@@ -11,27 +25,71 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from "@nestjs/swagger";
 import { GameServerService } from "./game-server.service";
 
-class CreateGameDto {
+export class CreateGameDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   name: string;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   maxPlayers?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @Allow()
   settings?: any;
 }
 
-class JoinGameDto {
+export class JoinGameDto {
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   playerId: string;
+  @ApiProperty({ required: true })
+  @IsString()
+  @IsNotEmpty()
   playerName: string;
 }
 
-class UpdatePlayerDto {
-  position?: { x: number; y: number };
+class PositionDto {
+  @ApiProperty() @IsNumber() x: number;
+  @ApiProperty() @IsNumber() y: number;
+}
+
+export class UpdatePlayerDto {
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PositionDto)
+  position?: PositionDto;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   health?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   score?: number;
 }
 
-class UpdateWorldDto {
+export class UpdateWorldDto {
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
   objects?: any[];
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
   powerups?: any[];
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
   events?: any[];
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   time?: number;
 }
 

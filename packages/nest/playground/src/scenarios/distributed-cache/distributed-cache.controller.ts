@@ -1,3 +1,5 @@
+import { IsDefined, IsInt, Min, ValidateIf } from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
 import {
   Controller,
   Get,
@@ -18,8 +20,14 @@ import {
 } from "@nestjs/swagger";
 import { DistributedCacheService } from "./distributed-cache.service";
 
-class SetCacheDto {
+export class SetCacheDto {
+  @ApiProperty({ required: true })
+  @IsDefined()
   value: any;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   ttl?: number;
 }
 

@@ -1,4 +1,15 @@
 import {
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Max,
+  Min,
+  ValidateIf,
+} from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
+import {
   Controller,
   Get,
   Post,
@@ -31,18 +42,70 @@ import type { AdaptiveParameters } from "@usex/raft";
  * DTO for updating adaptive consensus configuration
  */
 export class UpdateAdaptiveConfigDto {
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
   enabled?: boolean;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   adaptationInterval?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   latencyThreshold?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   throughputThreshold?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   learningRate?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   minElectionTimeout?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   maxElectionTimeout?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   minHeartbeatInterval?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
   maxHeartbeatInterval?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   networkQualityWeight?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   throughputWeight?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   stabilityWeight?: number;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber()
   performanceDegradationThreshold?: number;
 }
 
@@ -50,7 +113,14 @@ export class UpdateAdaptiveConfigDto {
  * DTO for forcing adaptation
  */
 export class ForceAdaptationDto {
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
   reason?: string;
+  @ApiProperty({ required: false })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
   immediate?: boolean;
 }
 

@@ -199,3 +199,9 @@ Run `bun run --cwd packages/raft test run membership test/integration/spec-compl
 The core also compiles through the dashboard's stricter TypeScript configuration. Resettable state uses explicit undefined unions. The WAL searches backward for the latest snapshot without requiring Array.findLast.
 
 Run `bun run test:types`, `bun run lint` and `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts`.
+
+## Playground request validation
+
+The global validation pipe keeps its whitelist and rejects undeclared fields. Scenario controllers and cluster registration describe accepted fields with class-validator and Swagger metadata. Optional fields are skipped only when absent. Task and cache values require a defined payload. Position objects validate their nested coordinates.
+
+Run `bun run --cwd packages/nest/playground test`. The request suite passes a valid example, malformed input and extra fields through the application pipe settings for each of 15 request types. These are validation tests, independent of routing and leadership.
