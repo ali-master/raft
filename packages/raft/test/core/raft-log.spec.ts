@@ -77,9 +77,8 @@ describe("raftLog", () => {
         value: "1",
       });
 
-      expect(mockRedis.setex).toHaveBeenCalledWith(
+      expect(mockRedis.set).toHaveBeenCalledWith(
         `${config.redis.keyPrefix}test-node:log:1`,
-        3600,
         expect.stringContaining('"term":1'),
       );
     });

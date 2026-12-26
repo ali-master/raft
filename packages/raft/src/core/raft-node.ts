@@ -1112,8 +1112,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         activeConfiguration: this.activeConfiguration, // Persist current/joint config
       };
 
-      const ttl = this.config.redis.ttl ?? 3600;
-      await this.storage.setex(stateKey, ttl, JSON.stringify(state));
+      await this.storage.set(stateKey, JSON.stringify(state));
 
       // Also persist to WAL if enabled
       await this.log.persistMetadata(

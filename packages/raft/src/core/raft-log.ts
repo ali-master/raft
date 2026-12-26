@@ -294,8 +294,7 @@ export class RaftLog<TCommand = unknown> {
 
   private async persistEntry(entry: LogEntry): Promise<void> {
     const key = `${this.config.redis.keyPrefix ?? ""}${this.nodeId}:log:${entry.index}`;
-    const ttl = this.config.redis.ttl ?? 3600;
-    await this.storage.setex(key, ttl, JSON.stringify(entry));
+    await this.storage.set(key, JSON.stringify(entry));
   }
 
   public async loadFromStorage(): Promise<void> {
