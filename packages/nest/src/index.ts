@@ -19,6 +19,8 @@ export type {
   AdaptiveConsensusServiceConfig,
 } from "./services/adaptive-consensus.service";
 
+export { createRaftTestCluster } from "./testing";
+
 // Utils
 export * from "./utils";
 
@@ -33,5 +35,4 @@ export {
 
 // Re-export as a different name to avoid conflict with decorator
 export { RaftNode as RaftNodeClass } from "@usex/raft";
-
 export type { RaftConfiguration } from "@usex/raft";

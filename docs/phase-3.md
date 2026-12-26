@@ -25,3 +25,11 @@ Run `bun run --cwd packages/nest test run test/leadership.spec.ts` for discovery
 Use `@OnLeadershipLost() cancel(event: RaftEvent) { this.controller.abort(); }` to cancel work associated with a former leadership term. The local node emits `LEADERSHIP_LOST` when a leader becomes a follower or is stopped. The payload includes the old `term` and `reason` (`demotion` or `stop`). Initial follower startup and subsequent follower transitions are silent. Guard against late callbacks from older terms. Handle Nest module destruction separately because listeners detach during teardown.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "reports leadership loss"`, rebuild the core, then run `bun run --cwd packages/nest test run test/leadership.spec.ts`.
+
+## Testing utilities
+
+Create an isolated fixture with `const group = await createRaftTestCluster(id => new MyStateMachine(id), 3)`. The helper starts real nodes, elects node zero and confirms a ReadIndex before returning. Use `Test.createTestingModule({ providers: [group.provider(0), MyService] })` for direct injection. The provider supplies the default node token only. Each machine must be independent.
+
+Exercise partitions with `group.isolate(0)`, restore the network with `group.heal()` and inspect `group.nodes`. Close the testing module and `await group.close()` in a finally block. The test transport passes JS objects in process, storage is volatile and the fixture removes its temporary directory. Election timers still use real time. Use integration tests for serialization, disk failures and multi-process behavior.
+
+Run `bun run --cwd packages/nest test run test/test-cluster.spec.ts` to check injection, quorum failure, healing, replication and cleanup.
