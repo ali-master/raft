@@ -41,3 +41,9 @@ POST `/kv/{key}/cas` with `{"expected":12,"value":"new"}` to replace a key whose
 The state machine evaluates the condition at apply time. Both outcomes return HTTP 201 with `{ applied, revision }`. A mismatch consumes a Raft log position but leaves the KV revision unchanged. For example, after a failed comparison, fetch history again before deciding whether to retry.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check two concurrent writers, value and absence checks and invalid inputs.
+
+## Prefix queries
+
+Use `GET /kv?prefix=orders%3A` for current keys beginning with `orders:`. Prefixes are literal, case-sensitive strings including Unicode and punctuation. Results with a prefix use JavaScript string ordering. Omitting the parameter preserves the existing unfiltered endpoint. The implementation filters the local Redis hash in memory. Cost scales with the total number of live keys.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check literal metacharacters, Unicode, deletion, missing prefixes and unfiltered listing.

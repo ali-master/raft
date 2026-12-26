@@ -1,4 +1,5 @@
 import {
+  Query,
   Post,
   ParseIntPipe,
   Param,
@@ -7,7 +8,13 @@ import {
   Controller,
   Body,
 } from "@nestjs/common";
-import { ApiTags, ApiResponse, ApiOperation, ApiBody } from "@nestjs/swagger";
+import {
+  ApiTags,
+  ApiResponse,
+  ApiQuery,
+  ApiOperation,
+  ApiBody,
+} from "@nestjs/swagger";
 import { KVStoreService } from "./kv-store.service";
 
 import { Type } from "class-transformer";
@@ -212,13 +219,19 @@ export class KVStoreController {
   }
 
   @Get()
+  @ApiQuery({
+    name: "prefix",
+    required: false,
+    type: String,
+    description: "Literal case-sensitive key prefix",
+  })
   @ApiOperation({ summary: "List all keys" })
   @ApiResponse({
     status: 200,
     description: "Keys retrieved successfully",
     type: [String],
   })
-  async listKeys(): Promise<string[]> {
-    return this.kvStoreService.listKeys();
+  async listKeys(@Query("prefix") prefix?: string): Promise<string[]> {
+    return this.kvStoreService.listKeys(prefix);
   }
 }

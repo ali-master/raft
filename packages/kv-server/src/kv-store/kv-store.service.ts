@@ -98,8 +98,13 @@ export class KVStoreService {
       versions: this.stateMachine.getVersions(key),
     };
   }
-  async listKeys(): Promise<string[]> {
-    return this.queryBus.execute(new ListKeysQuery());
+  async listKeys(prefix?: string): Promise<string[]> {
+    if (prefix !== undefined && typeof prefix !== "string")
+      throw new BadRequestException("Invalid key prefix");
+    const keys: string[] = await this.queryBus.execute(new ListKeysQuery());
+    return prefix === undefined
+      ? keys
+      : keys.filter((key) => key.startsWith(prefix)).sort();
   }
 
   async isHealthy(): Promise<boolean> {

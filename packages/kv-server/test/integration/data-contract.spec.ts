@@ -446,7 +446,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("serializes racing CAS by version, value or absence and leaves mismatches unchanged", async () => {
     const cas = (expected: unknown, value: string) =>
-      fetch(`${baseUrl  }/kv/cas-key/cas`, {
+      fetch(`${baseUrl}/kv/cas-key/cas`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ expected, value }),
@@ -471,5 +471,20 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
       applied: false,
       revision: matched.revision + 1,
     });
+  });
+
+  it("filters keys by literal Unicode prefix and preserves the unfiltered endpoint", async () => {
+    const names = ["پیش[*b", "پیش[*a", "پیشab", "xپیش[*"];
+    await kv.transaction(
+      names.map((key) => ({ type: "SET", key, value: "v" })),
+    );
+    const url = `${baseUrl  }/kv?prefix=${  encodeURIComponent("پیش[*")}`;
+    expect(await (await fetch(url)).json()).toEqual([names[1], names[0]]);
+    expect(await (await fetch(`${baseUrl  }/kv`)).json()).toEqual(
+      expect.arrayContaining(names),
+    );
+    await kv.deleteValue(names[0]!);
+    expect(await (await fetch(url)).json()).toEqual([names[1]]);
+    expect(await kv.listKeys("unlikely-missing")).toEqual([]);
   });
 });
