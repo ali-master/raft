@@ -69,3 +69,11 @@ Acquire one of two slots with `const permit = await service.acquire("render", 2,
 TTL is in milliseconds. The leader records time in the log. Expired slots are reclaimed on the next acquisition for that name. Keep clocks synchronized, bound the key space and stop work before expiry. A paused process can keep running after expiry. Protect external resources independently. Do not expose coordination commands to untrusted clients.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "semaphore|permits"` to verify transfer, checkpointing, expiry and stale release.
+
+## Distributed locks
+
+Use `@DistributedLock("settlement", { ttl: 30000 })` on an async method of a Nest provider. The module must expose the default node and `RaftCoordination` backed by the coordination machine. For explicit control call `await service.withLock("settlement", 30000, work)`. Contention throws `ConflictException`. Each lock uses a one-slot semaphore named `lock:<name>`. Reserve this prefix. The wrapper attempts release on both success and failure and preserves a thrown work error. If work succeeds but release fails, the call can reject after effects occurred.
+
+Inside the method, obtain `service.currentFence("settlement")`. Pass it to the external resource, which must atomically reject older fencing tokens. Use idempotency keys for retries. The TTL is fixed and is never renewed automatically. Work must finish within that budget. Avoid detached tasks and do not assume the expiry will forcibly stop an outstanding call.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "decorated work"`. The in-process suites skip Redis provisioning. Integration suites retain the Redis fixture.

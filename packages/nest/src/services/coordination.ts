@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { Injectable, Inject } from "@nestjs/common";
+import { Injectable, Inject, ConflictException } from "@nestjs/common";
 import type { StateMachine, RaftNode } from "@usex/raft";
 import { RAFT_NODE, RAFT_MODULE_OPTIONS } from "../constants";
 import type { RaftModuleOptions } from "../interfaces";
@@ -220,6 +221,38 @@ export class RaftCoordination {
         "Configure CoordinationStateMachine on every voter and learner",
       );
     return machine;
+  }
+  private readonly scope = new AsyncLocalStorage<
+    Map<string, { token: number; expiresAt: number }>
+  >();
+  currentFence(name: string) {
+    const permit = this.scope.getStore()?.get(name);
+    if (!permit || Date.now() >= permit.expiresAt)
+      throw new Error("No live lock in this scope");
+    return permit.token;
+  }
+  async withLock<T>(
+    name: string,
+    ttl: number,
+    work: () => T | Promise<T>,
+  ): Promise<T> {
+    if (!name) throw new TypeError("Lock name required");
+    const key = `lock:${  name}`;
+    const permit = await this.acquire(key, 1, ttl);
+    if (!permit) throw new ConflictException("Lock unavailable");
+    const context = new Map(this.scope.getStore());
+    context.set(name, permit);
+    let value: T;
+    try {
+      value = await this.scope.run(context, work);
+    } catch (error) {
+      context.delete(name);
+      await this.release(key, permit.token).catch(() => false);
+      throw error;
+    }
+    context.delete(name);
+    await this.release(key, permit.token);
+    return value;
   }
   async acquire(name: string, limit: number, ttl: number) {
     const now = Date.now();

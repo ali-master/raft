@@ -1,12 +1,19 @@
 import { ServiceUnavailableException, Inject } from "@nestjs/common";
 import { RaftState } from "@usex/raft";
 import type { RaftNode } from "@usex/raft";
+import { RaftCoordination } from "../services/coordination";
 import { RAFT_NODE } from "../constants";
 
 const injected = Symbol("raftNode");
+const coordination = Symbol("coordination");
 
 function intercept(
-  run: (node: RaftNode, invoke: () => unknown) => unknown,
+  run: (
+    node: RaftNode,
+    invoke: () => unknown,
+    service: RaftCoordination,
+  ) => unknown,
+  needsCoordination = false,
 ): MethodDecorator {
   return (target, key, descriptor: PropertyDescriptor) => {
     if (typeof target === "function" || typeof descriptor.value !== "function")
@@ -15,14 +22,18 @@ function intercept(
       Inject(RAFT_NODE)(target, injected);
       Reflect.defineMetadata(injected, true, target);
     }
+    if (needsCoordination && !Reflect.hasOwnMetadata(coordination, target)) {
+      Inject(RaftCoordination)(target, coordination);
+      Reflect.defineMetadata(coordination, true, target);
+    }
     const method = descriptor.value;
     const wrapper = function (
-      this: { [injected]: RaftNode },
+      this: { [injected]: RaftNode; [coordination]: RaftCoordination },
       ...args: unknown[]
     ) {
       const node = this[injected];
       if (!node) throw new ServiceUnavailableException("Missing Raft node");
-      return run(node, () => method.apply(this, args));
+      return run(node, () => method.apply(this, args), this[coordination]);
     };
     for (const name of Reflect.getOwnMetadataKeys(method))
       Reflect.defineMetadata(
@@ -81,4 +92,14 @@ function replicate(transaction: boolean): MethodDecorator {
     await node.appendLog(command);
     return command;
   });
+}
+
+export function DistributedLock(
+  name: string,
+  options: { ttl: number },
+): MethodDecorator {
+  return intercept(
+    (_node, invoke, service) => service.withLock(name, options.ttl, invoke),
+    true,
+  );
 }

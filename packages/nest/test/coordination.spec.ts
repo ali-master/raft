@@ -1,6 +1,8 @@
+import { Test } from "@nestjs/testing";
 import { vi, it, expect } from "vitest";
 import {
   RaftCoordination,
+  DistributedLock,
   createRaftTestCluster,
   CoordinationStateMachine,
 } from "../src";
@@ -124,6 +126,44 @@ it("reclaims expired permits using leader timestamps", async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await service.acquire("jobs", 1, 5000)).toBeTruthy();
   } finally {
+    await cluster.close();
+  }
+});
+it("serializes decorated work and exposes an increasing fence only inside the lock", async () => {
+  const { cluster, service } = await setup();
+  class Jobs {
+    @DistributedLock("job", { ttl: 30000 })
+    async run(work: (fence: number) => Promise<void>) {
+      await work(service.currentFence("job"));
+    }
+  }
+  const app = await Test.createTestingModule({
+    providers: [
+      Jobs,
+      cluster.provider(),
+      { provide: RaftCoordination, useValue: service },
+    ],
+  }).compile();
+  try {
+    const jobs = app.get(Jobs);
+    let first = 0;
+    await jobs.run(async (token) => {
+      first = token;
+      const other = vi.fn();
+      await expect(jobs.run(other)).rejects.toThrow("unavailable");
+      expect(other).not.toHaveBeenCalled();
+    });
+    expect(() => service.currentFence("job")).toThrow("No live");
+    await expect(
+      jobs.run(async () => {
+        throw new Error("work failed");
+      }),
+    ).rejects.toThrow("work failed");
+    await jobs.run(async (token) => {
+      expect(token).toBeGreaterThan(first);
+    });
+  } finally {
+    await app.close();
     await cluster.close();
   }
 });
