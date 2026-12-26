@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
+import { KVStateMachine } from "./kv-state-machine";
 import { EncryptionService } from "../encryption/encryption.service";
 import { SetValueCommand } from "./commands/set-value.command";
 import { GetValueQuery } from "./queries/get-value.query";
@@ -15,6 +16,7 @@ export class KVStoreService {
     private readonly queryBus: QueryBus,
     private readonly eventBus: EventBus,
     private readonly encryptionService: EncryptionService,
+    private readonly stateMachine: KVStateMachine,
   ) {}
 
   async setValue(key: string, value: string): Promise<void> {
@@ -41,14 +43,7 @@ export class KVStoreService {
   async isHealthy(): Promise<boolean> {
     const { ErrorHandler } = await import("../shared/index.js");
     return ErrorHandler.safeExecuteWithBoolean(async () => {
-      const testKey = "health-check";
-      const testValue = "test-value";
-      await this.setValue(testKey, testValue);
-      const retrievedValue = await this.getValue(testKey);
-      await this.deleteValue(testKey);
-      if (retrievedValue !== testValue) {
-        throw new Error("KV store test operation failed");
-      }
+      await this.stateMachine.ping();
     });
   }
 }

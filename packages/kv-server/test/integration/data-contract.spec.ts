@@ -133,7 +133,9 @@ describe("KV data isolation and HTTP contract", () => {
 
   it("does not overwrite user data during a health check", async () => {
     await kv.setValue("health-check", "user-owned-data");
+    const index = app.get(RaftNode).getCommitIndex();
     expect(await kv.isHealthy()).toBe(true);
+    expect(app.get(RaftNode).getCommitIndex()).toBe(index);
     expect(await kv.getValue("health-check")).toBe("user-owned-data");
   });
 

@@ -28,6 +28,11 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     this.redis = RedisConfigFactory.createRedisInstance(redisConfig);
   }
 
+  async ping(): Promise<void> {
+    if ((await this.redis.ping()) !== "PONG")
+      throw new Error("Redis health check failed");
+  }
+
   async apply(command: any): Promise<void> {
     const operation: KVOperation = JSON.parse(command);
 

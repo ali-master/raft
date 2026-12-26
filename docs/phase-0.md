@@ -141,3 +141,9 @@ Run `bun run --cwd packages/nest/playground test -t "applies adaptive"` after re
 Import checks node IDs and all parameter sets against the proposed service bounds before updating the service. Nodes must exist and adaptation must be enabled. Application copies the supplied settings so later mutation of the caller's object cannot change the active interval.
 
 Rebuild both packages and run `bun run --cwd packages/nest/playground test`. The import regression verifies both live and reported election intervals, rejects a negative timeout without changing settings and checks that input objects remain independent.
+
+## KV health
+
+The KV indicator sends PING over the state machine's existing Redis connection. It performs no application write or deletion. A successful response confirms connectivity only.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "health check"`. A user value under the former probe key survives and the commit index remains unchanged.

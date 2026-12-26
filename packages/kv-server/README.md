@@ -94,7 +94,7 @@ curl -i http://127.0.0.1:3000/kv/greeting
 # null
 ```
 
-The value is a **string**. Store structured data by serializing it first, for example `{ "value": "{\"theme\":\"dark\"}" }`, and parse it after reading. URL-encode key path segments. Do not use the key `health-check`: readiness checks currently overwrite/delete it.
+The value is a **string**. Store structured data by serializing it first, for example `{ "value": "{\"theme\":\"dark\"}" }`, and parse it after reading. URL-encode key path segments.
 
 ## HTTP API
 
@@ -129,7 +129,7 @@ There is no `{ key, value, encrypted }` read wrapper, `{ keys, total }` list wra
 | `GET /health`           | Terminus result `{ status, info, error, details }`; combines KV round trip and Raft checks. |
 | `GET /health/readiness` | Same checks as `/health`; may return `503` on failure.                                      |
 
-`/health` and `/health/readiness` are **not read-only**: they set and delete `health-check`. That key is not protected from application use. They can also fail on followers because the KV probe writes. Use liveness to check process reachability and evaluate readiness separately from application-data correctness.
+The KV probe for `/health` and `/health/readiness` uses Redis PING. It leaves keys and the Raft log unchanged. A successful response establishes connectivity to local storage. Verify leader and quorum availability separately before writing.
 
 ### Internal protocol endpoints
 
