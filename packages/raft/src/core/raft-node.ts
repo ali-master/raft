@@ -84,6 +84,20 @@ function validMembership(value: unknown): value is ConfigurationChangePayload {
     peers.length > 0 &&
     peers.every((id) => typeof id === "string" && id.length > 0) &&
     new Set(peers).size === peers.length;
+  if ("learners" in value && value.learners !== undefined) {
+    if (
+      !Array.isArray(value.learners) ||
+      (value.learners.length && !validPeers(value.learners))
+    )
+      return false;
+    const voters = new Set([
+      ...(Array.isArray(value.newPeers) ? value.newPeers : []),
+      ...("oldPeers" in value && Array.isArray(value.oldPeers)
+        ? value.oldPeers
+        : []),
+    ]);
+    if (value.learners.some((id) => voters.has(id))) return false;
+  }
   return (
     validPeers(value.newPeers) &&
     (!("oldPeers" in value) ||
@@ -603,7 +617,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.state !== RaftState.LEADER) return {};
     const last = this.log.getLastIndex();
     return Object.fromEntries(
-      this.getPeers()
+      [...this.getPeers(), ...this.getLearners()]
         .filter((id) => id !== this.config.nodeId)
         .map((id) => [id, Math.max(0, last - (this.matchIndex.get(id) ?? 0))]),
     );
@@ -617,8 +631,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     return await this.metrics.getPrometheusMetrics();
   }
 
-  public getActiveConfiguration(): { oldPeers?: string[]; newPeers: string[] } {
-    return this.activeConfiguration;
+  public getActiveConfiguration(): ConfigurationChangePayload {
+    return structuredClone(this.activeConfiguration);
+  }
+
+  public getLearners(): string[] {
+    return [...(this.activeConfiguration.learners ?? [])];
   }
 
   public getPeers(): string[] {
@@ -1185,7 +1203,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       await this.becomeFollower();
       return;
     }
-    const peers = this.getPeers().filter((peer) =>
+    const peers = [...this.getPeers(), ...this.getLearners()].filter((peer) =>
       this.peerDiscovery.getPeerInfo(peer),
     );
     const heartbeatPromises = peers.map(async (peerId) => {
@@ -1989,26 +2007,58 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       oldConfig: this.activeConfiguration,
     });
 
-    if (payload.oldPeers && payload.oldPeers.length > 0) {
-      // This is a joint configuration C_old,new
-      this.committedConfiguration = {
-        oldPeers: [...payload.oldPeers],
-        newPeers: [...payload.newPeers],
-      };
-      this.logger.info("Transitioned to JOINT configuration C_old,new", {
-        activeConfig: this.activeConfiguration,
-      });
-    } else {
-      // This is a final new configuration C_new
-      this.committedConfiguration = {
-        newPeers: [...payload.newPeers],
-        // oldPeers is implicitly undefined/empty, signifying not in joint consensus
-      };
-      this.logger.info("Transitioned to NEW configuration C_new", {
-        activeConfig: this.activeConfiguration,
-      });
+    this.committedConfiguration = structuredClone(payload);
+  }
+
+  public async addLearner(id: string): Promise<void> {
+    if (this.getPeers().includes(id) || this.getLearners().includes(id))
+      throw new RaftValidationException("Member already exists");
+    await this.updateLearners([...this.getLearners(), id]);
+  }
+
+  public async removeLearner(id: string): Promise<void> {
+    if (!this.getLearners().includes(id))
+      throw new RaftValidationException("Unknown learner");
+    await this.updateLearners(this.getLearners().filter((peer) => peer !== id));
+  }
+
+  private async updateLearners(learners: string[]): Promise<void> {
+    const payload = { newPeers: this.getPeers(), learners };
+    if (this.state !== RaftState.LEADER || !validMembership(payload))
+      throw new RaftValidationException(
+        "A leader and valid learners are required",
+      );
+    if (
+      this.changingMembership ||
+      this.pendingConfiguration ||
+      this.committedConfiguration.oldPeers
+    )
+      throw new RaftValidationException(
+        "A membership change is already in progress.",
+      );
+    for (const id of learners) {
+      if (!this.getLearners().includes(id)) {
+        this.matchIndex.delete(id);
+        this.nextIndex.set(id, 1);
+      }
     }
-    // applyEntries persists the configuration together with lastApplied.
+    this.changingMembership = true;
+    const term = this.currentTerm;
+    try {
+      const index = await this.log.appendEntry(
+        term,
+        RaftCommandType.CHANGE_CONFIG,
+        payload,
+      );
+      this.refreshPendingConfiguration();
+      if (this.state !== RaftState.LEADER || this.currentTerm !== term)
+        throw new RaftException("Lost leadership during learner change");
+      this.matchIndex.set(this.config.nodeId, index);
+      await this.replicateLogToFollowers();
+      await this.waitForLogEntryCommitment(index, 30000);
+    } finally {
+      this.changingMembership = false;
+    }
   }
 
   public async changeClusterConfiguration(newPeerIds: string[]): Promise<void> {
@@ -2045,7 +2095,13 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (!validMembership({ newPeers: cNew })) {
       throw new RaftValidationException("Invalid peer list");
     }
+    const learners = this.getLearners();
+    if (learners.some((id) => cNew.includes(id)))
+      throw new RaftValidationException(
+        "Cannot add a learner directly as a voter",
+      );
     const jointConfigPayload: ConfigurationChangePayload = {
+      ...(learners.length ? { learners } : {}),
       oldPeers: cOld,
       newPeers: cNew,
     };
@@ -2129,7 +2185,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       "Initiating cluster configuration change (Phase 2: Proposing Final C_new Configuration)",
       { newPeers: cNew },
     );
+    const learners = this.getLearners();
     const newConfigPayload: ConfigurationChangePayload = {
+      ...(learners.length ? { learners } : {}),
       newPeers: cNew, // cNew was the newPeers list from the joint config
     };
 
@@ -2360,6 +2418,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   public async handlePreVoteRequest(
     request: PreVoteRequest,
   ): Promise<PreVoteResponse> {
+    if (
+      !this.getPeers().includes(this.config.nodeId) ||
+      this.getLearners().includes(request.candidateId)
+    )
+      return { term: this.currentTerm, voteGranted: false };
     this.logger.debug("Handling PreVoteRequest", {
       nodeId: this.config.nodeId,
       request,
@@ -2615,6 +2678,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const voterWeight = this.weightCalculator.calculateWeight(
       this.config.nodeId,
     );
+
+    if (
+      !this.getPeers().includes(this.config.nodeId) ||
+      this.getLearners().includes(request.candidateId)
+    )
+      return { term: this.currentTerm, voteGranted: false, voterWeight };
 
     // If candidate's term < currentTerm, reply false
     if (request.term < this.currentTerm) {

@@ -186,6 +186,51 @@ describe("playground regression paths", () => {
     expect(counters[0]!.value).toBe(3);
   });
 
+  it("replicates snapshots to learners without granting voting rights", async () => {
+    const { members, configs } = await cluster(1);
+    const leader = members[0]!;
+    const id = `${leader.getNodeId()  }-learner`;
+    await leader.appendLog(7);
+    await leader.addLearner(id);
+    await leader.createSnapshot();
+    expect(leader.getPeers()).toEqual([leader.getNodeId()]);
+    await expect(leader.addLearner(id)).rejects.toThrow("exists");
+    await leader.appendLog(2);
+    const counter = new Counter();
+    const base = configs[0]!;
+    const learner = new RaftNode(
+      {
+        ...base,
+        nodeId: id,
+        persistence: {
+          ...base.persistence,
+          dataDir: `${base.persistence.dataDir  }-learner`,
+        },
+      },
+      counter,
+    );
+    nodes.push(learner);
+    await learner.start();
+    await until(() => counter.value === 9);
+    expect(learner.getLearners()).toEqual([id]);
+    await learner.forceElection();
+    expect(learner.getState()).toBe(RaftState.FOLLOWER);
+    const vote = {
+      term: leader.getCurrentTerm() + 1,
+      candidateId: leader.getNodeId(),
+      lastLogIndex: leader.getLog().getLastIndex(),
+      lastLogTerm: leader.getCurrentTerm(),
+    };
+    expect((await learner.handleVoteRequest(vote)).voteGranted).toBe(false);
+    expect((await learner.handlePreVoteRequest(vote)).voteGranted).toBe(false);
+    expect(
+      (await leader.handleVoteRequest({ ...vote, candidateId: id }))
+        .voteGranted,
+    ).toBe(false);
+    await leader.removeLearner(id);
+    expect(leader.getLearners()).toEqual([]);
+  }, 20000);
+
   it("steps down with checkQuorum when a majority stops responding", async () => {
     const { members } = await cluster(3, 10000, undefined, true);
     const leader = members.find((n) => n.getState() === RaftState.LEADER)!;

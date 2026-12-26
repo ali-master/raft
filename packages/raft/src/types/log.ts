@@ -20,6 +20,7 @@ export interface ConfigurationChangePayload {
   //
   // If oldPeers is undefined/omitted, it's a C_new (final) configuration.
   // newPeers lists servers in C_new.
+  learners?: string[];
   oldPeers?: string[];
   newPeers: string[];
 }
