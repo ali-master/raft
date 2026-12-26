@@ -76,3 +76,7 @@ Select a node in the topology and expand **Link status**. Outbound and inbound c
 ## Voting quorum
 
 Expand **Voting quorum** to see voter weight and bidirectional reachability from the highest-term running leader. Joint membership requires strictly more than half of both voter sets. Missing voters count toward total weight. Weights come from the reference node's explicit configuration with the same fallback of one as the core. Reachability uses running state and simulated partitions. It cannot certify recent acknowledgements or account for all packet loss. Current-term vote replies are separately deduplicated by candidate and voter. Tests cover fractional weights, absent voters, joint majorities and duplicate responses.
+
+## Replication heatmap
+
+Expand **Replication heatmap** to compare the last 20 samples in the selected frame. Each cell reports the highest running commit index minus that node's applied index, floored at zero. The bands are caught up, 1–9 and 10+ entries behind. A dash indicates missing data. The heatmap test checks measured lag and all display boundaries.

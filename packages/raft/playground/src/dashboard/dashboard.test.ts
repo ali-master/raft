@@ -1,4 +1,4 @@
-import { voteResponses, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, inspectFrame, electionSteps, describeEvent      } from "./model";
+import { voteResponses, sampleHistory, safetyIssues, quorumFor, positions, logDiff, linkStatus, lagBand, inspectFrame, electionSteps, describeEvent       } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -485,4 +485,12 @@ test("visualizer counts missing weighted voters and filters duplicate and old vo
   journal.publish("vote_denied","a",{term:1,voter:"b"});
   journal.publish("vote_granted","a",{term:1,voter:"b"});
   expect(voteResponses(journal.history.slice().reverse(),leader)).toBe("b granted");
+});
+
+test("heatmap distinguishes absent data and real lag bands",()=>{
+  expect(new Set([undefined,0,1,10].map(lagBand)).size).toBe(4);
+  expect(lagBand(1)).toBe(lagBand(9));
+  const metrics=new DashboardMetrics();
+  metrics.sample([node("a"),{...node("b"),lastApplied:0}],Date.now()+2000);
+  expect(metrics.history.at(-1)?.nodes.b.lag).toBe(2);
 });

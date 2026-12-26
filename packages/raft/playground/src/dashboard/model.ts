@@ -117,7 +117,7 @@ export function voteResponses(
       !replies.has(data.voter)
     )
       replies.set(data.voter, type === "vote_granted" ? "granted" : "denied");
-  return [...replies].map(([id, result]) => `${id  } ${  result}`).join(" · ");
+  return [...replies].map(([id, result]) => `${id} ${result}`).join(" · ");
 }
 
 export function positions(nodes: DashboardNode[]) {
@@ -243,4 +243,11 @@ export function linkStatus(
   if (!latest || time - latest.time > 5000) return "No sample";
   if (latest.data.phase === "received") return `${latest.data.duration} ms`;
   return latest.data.phase === "blocked" ? "Blocked" : "Failed";
+}
+
+export function lagBand(lag?: number) {
+  if (lag === undefined) return "bg-muted text-muted-foreground";
+  if (lag === 0) return "bg-emerald-500/15 text-emerald-300";
+  if (lag < 10) return "bg-amber-500/20 text-amber-300";
+  return "bg-red-500/25 text-red-300";
 }

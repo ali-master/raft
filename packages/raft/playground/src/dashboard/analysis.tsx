@@ -1,4 +1,11 @@
-import { voteResponses, safetyIssues, quorumFor, logDiff, electionSteps, describeEvent  } from "./model";
+import {
+  voteResponses,
+  safetyIssues,
+  quorumFor,
+  logDiff,
+  lagBand,
+  electionSteps, describeEvent 
+} from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
@@ -177,6 +184,52 @@ export function Analysis({
               )
             );
           })}
+        </div>
+      </details>
+      <details className="py-4">
+        <summary className="cursor-pointer font-medium">
+          Replication heatmap
+        </summary>
+        <div className="pt-4">
+          <p className="mb-3 text-muted-foreground">
+            Entries behind the highest running commit · 0 / 1–9 / 10+ · dash
+            means no sample
+          </p>
+          <div className="overflow-x-auto">
+            <table className="mono border-separate text-center">
+              <thead>
+                <tr>
+                  <th>Node</th>
+                  {state.metricsHistory.slice(-20).map((s) => (
+                    <th className="px-1 text-[10px]" key={s.time}>
+                      {new Date(s.time).toLocaleTimeString([], {
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {state.nodes.map((n) => (
+                  <tr key={n.id}>
+                    <th className="pr-3 whitespace-nowrap">{n.id}</th>
+                    {state.metricsHistory.slice(-20).map((s) => {
+                      const lag = s.nodes[n.id]?.lag;
+                      return (
+                        <td
+                          key={s.time}
+                          className={`rounded p-2 ${  lagBand(lag)}`}
+                        >
+                          {lag ?? "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </details>
     </section>
