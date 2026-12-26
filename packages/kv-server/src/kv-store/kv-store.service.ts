@@ -4,6 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { Observable } from "rxjs";
 import type { MessageEvent } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
@@ -84,6 +85,45 @@ export class KVStoreService {
       this.raft.apply(command),
     );
   }
+  private deadline(ttlMs: number) {
+    const expiresAt = Date.now() + ttlMs;
+    if (
+      !Number.isSafeInteger(ttlMs) ||
+      ttlMs < 1 ||
+      !Number.isSafeInteger(expiresAt)
+    )
+      throw new BadRequestException("Invalid TTL");
+    return expiresAt;
+  }
+  async grant(changes: KVOperation[], ttlMs: number) {
+    if (
+      !validChanges(changes) ||
+      changes.some((change) => change.type !== "SET")
+    )
+      throw new BadRequestException("Expected distinct lease writes");
+    const id = randomUUID();
+    const expiresAt = this.deadline(ttlMs);
+    const items = changes.map(({ key, value }) => ({
+      key,
+      type: "SET" as const,
+      value: this.encryptionService.encrypt(value!),
+      leaseId: id,
+      expiresAt,
+    }));
+    const result = await this.stateMachine.transact(items, (command) =>
+      this.raft.apply(command),
+    );
+    return { ...result, id, expiresAt };
+  }
+  async updateLease(id: string, ttlMs?: number) {
+    const renewUntil = ttlMs === undefined ? undefined : this.deadline(ttlMs);
+    return this.stateMachine.transact(
+      [],
+      (command) => this.raft.apply(command),
+      undefined,
+      { id, renewUntil },
+    );
+  }
   private timer?: ReturnType<typeof setInterval>;
   private sweeping = false;
   onModuleInit() {
@@ -102,12 +142,15 @@ export class KVStoreService {
     if (this.sweeping || !this.raft.isLeader()) return;
     this.sweeping = true;
     try {
-      for (const { key, revision } of this.stateMachine.due(Date.now())) {
+      for (const { key, revision, lease } of this.stateMachine.due(
+        Date.now(),
+      )) {
         if (!this.raft.isLeader()) break;
         await this.stateMachine.transact(
-          [{ type: "DELETE", key }],
+          lease ? [] : [{ type: "DELETE", key }],
           (command) => this.raft.apply(command),
-          revision,
+          lease ? undefined : revision,
+          lease,
         );
       }
     } finally {
@@ -116,13 +159,7 @@ export class KVStoreService {
   }
   async setValue(key: string, value: string, ttlMs?: number): Promise<void> {
     if (ttlMs !== undefined) {
-      const expiresAt = Date.now() + ttlMs;
-      if (
-        !Number.isSafeInteger(ttlMs) ||
-        ttlMs < 1 ||
-        !Number.isSafeInteger(expiresAt)
-      )
-        throw new BadRequestException("Invalid TTL");
+      const expiresAt = this.deadline(ttlMs);
       await this.stateMachine.transact(
         [
           {

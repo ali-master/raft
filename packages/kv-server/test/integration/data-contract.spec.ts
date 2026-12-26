@@ -560,7 +560,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
 
   it("expires keys by replicated revision and protects concurrent overwrites", async () => {
     const put = (ttlMs: unknown) =>
-      fetch(`${baseUrl  }/kv/ttl-key`, {
+      fetch(`${baseUrl}/kv/ttl-key`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value: "short", ttlMs }),
@@ -600,5 +600,60 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(isolatedState.due(expiry)).toEqual([
       { key: "deadline", revision: isolatedState.getRevision() },
     ]);
+  });
+
+  it("renews and revokes grouped leases, skipping replaced keys and stale expiry commands", async () => {
+    const post = (path: string, body: unknown) =>
+      fetch(`${baseUrl  }/kv/leases/${  path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const changes = ["lease-a", "lease-b"].map((key) => ({
+      key,
+      type: "SET" as const,
+      value: key,
+    }));
+    const grant = await (await post("grant", { changes, ttlMs: 30000 })).json();
+    expect(grant.applied).toBe(true);
+    const sm = app.get(KVStateMachine);
+    const stale = sm
+      .due(grant.expiresAt)
+      .find((entry) => entry.lease?.id === grant.id)!.lease;
+    const renewed = await (
+      await post(`${grant.id  }/renew`, { ttlMs: 60000 })
+    ).json();
+    expect(renewed.applied).toBe(true);
+    expect(
+      sm.due(grant.expiresAt).some((entry) => entry.lease?.id === grant.id),
+    ).toBe(false);
+    expect(
+      (
+        await sm.transact(
+          [],
+          (command) =>
+            app
+              .get(RaftNode)
+              .appendLog(command)
+              .then(() => {}),
+          undefined,
+          stale,
+        )
+      ).applied,
+    ).toBe(false);
+    await kv.setValue("lease-a", "replaced");
+    const revoke = await fetch(`${baseUrl  }/kv/leases/${  grant.id}`, {
+      method: "DELETE",
+    });
+    expect((await revoke.json()).applied).toBe(true);
+    expect(await kv.getValue("lease-a")).toBe("replaced");
+    expect(await kv.getValue("lease-b")).toBeNull();
+    expect((await kv.updateLease(grant.id, 100)).applied).toBe(false);
+    await kv.grant(changes, 20);
+    await vi.waitFor(
+      async () => expect(await kv.getValue("lease-a")).toBeNull(),
+      { timeout: 4000 },
+    );
+    expect(await kv.getValue("lease-b")).toBeNull();
   });
 });

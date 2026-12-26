@@ -12,10 +12,17 @@ export interface KVOperation {
   type: "SET" | "DELETE";
   key: string;
   value?: string;
+  leaseId?: string;
   expiresAt?: number;
 }
 
+interface LeaseUpdate {
+  id: string;
+  renewUntil?: number;
+  deadline?: number;
+}
 interface Transaction {
+  lease?: LeaseUpdate;
   type: "TRANSACTION";
   id: string;
   changes: KVOperation[];
@@ -30,6 +37,10 @@ export function validChanges(changes: KVOperation[]) {
       (item) =>
         typeof item?.key === "string" &&
         item.key.length > 0 &&
+        (item.leaseId === undefined ||
+          (typeof item.leaseId === "string" &&
+            item.leaseId.length > 0 &&
+            item.expiresAt !== undefined)) &&
         (item.expiresAt === undefined ||
           (item.type === "SET" &&
             Number.isSafeInteger(item.expiresAt) &&
@@ -50,6 +61,7 @@ export interface KVSnapshot {
 }
 
 interface Version {
+  leaseId?: string;
   expiresAt?: number;
   revision: number;
   value: string | null;
@@ -83,6 +95,10 @@ function restoreHistory(snapshot: KVSnapshot) {
         !Number.isSafeInteger(entry?.revision) ||
         entry.revision <= previous ||
         entry.revision > revision ||
+        (entry.leaseId !== undefined &&
+          (typeof entry.leaseId !== "string" ||
+            !entry.leaseId ||
+            entry.expiresAt === undefined)) ||
         (entry.expiresAt !== undefined &&
           (entry.value === null ||
             !Number.isSafeInteger(entry.expiresAt) ||
@@ -152,6 +168,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     changes: KVOperation[],
     submit: (command: string) => Promise<void>,
     expected?: string | number | null,
+    lease?: LeaseUpdate,
   ) {
     const id = randomUUID();
     const receipt: { applied?: boolean; revision?: number } = {};
@@ -161,7 +178,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     });
     try {
       await submit(
-        JSON.stringify({ type: "TRANSACTION", id, changes, expected }),
+        JSON.stringify({ type: "TRANSACTION", id, changes, expected, lease }),
       );
       if (receipt.applied === undefined)
         throw new Error("Missing transaction outcome");
@@ -171,12 +188,44 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     }
   }
   private readonly deadlines = new Map<string, number>();
+  private leaseChanges(lease: LeaseUpdate) {
+    const changes: KVOperation[] = [];
+    for (const [key, deadline] of this.deadlines) {
+      const chain = this.history.get(key)!;
+      const latest = chain[chain.length - 1]!;
+      if (latest.leaseId !== lease.id || !lease.id) continue;
+      if (lease.deadline !== undefined && deadline !== lease.deadline)
+        return [];
+      changes.push(
+        lease.renewUntil
+          ? {
+              type: "SET",
+              key,
+              value: this.encryptionService.decrypt(latest.value!),
+              expiresAt: lease.renewUntil,
+              leaseId: lease.id,
+            }
+          : { type: "DELETE", key },
+      );
+    }
+    return changes;
+  }
   due(now: number) {
-    const result: Array<{ key: string; revision: number }> = [];
+    const result: Array<{
+      key: string;
+      revision: number;
+      lease?: LeaseUpdate;
+    }> = [];
+    const seen = new Set<string>();
     for (const [key, deadline] of this.deadlines) {
       if (deadline <= now) {
         const chain = this.history.get(key)!;
-        result.push({ key, revision: chain[chain.length - 1]!.revision });
+        const { leaseId, revision } = chain[chain.length - 1]!;
+        if (leaseId) {
+          if (seen.has(leaseId)) continue;
+          seen.add(leaseId);
+          result.push({ key, revision, lease: { id: leaseId, deadline } });
+        } else result.push({ key, revision });
         if (result.length >= 64) break;
       }
     }
@@ -189,11 +238,16 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       if (expires) this.deadlines.set(key, expires);
     }
   }
-  private record(key: string, value: string | null, expiresAt?: number) {
+  private record(
+    key: string,
+    value: string | null,
+    expiresAt?: number,
+    leaseId?: string,
+  ) {
     if (expiresAt) this.deadlines.set(key, expiresAt);
     else this.deadlines.delete(key);
     const chain = this.history.get(key) ?? [];
-    chain.push({ revision: this.revision, value, expiresAt });
+    chain.push({ revision: this.revision, value, expiresAt, leaseId });
     this.history.set(key, chain);
   }
 
@@ -214,8 +268,15 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     const operation: KVOperation | Transaction = JSON.parse(command);
     const transaction =
       operation.type === "TRANSACTION" ? operation : undefined;
-    const changes =
-      operation.type === "TRANSACTION" ? operation.changes : [operation];
+    const changes = transaction?.lease
+      ? this.leaseChanges(transaction.lease)
+      : operation.type === "TRANSACTION"
+        ? operation.changes
+        : [operation];
+    if (transaction?.lease && !changes.length) {
+      this.pending.get(transaction.id)?.(false);
+      return;
+    }
     if (!validChanges(changes) || this.revision === Number.MAX_SAFE_INTEGER)
       throw new Error("Invalid KV mutation");
     if (transaction && transaction.expected !== undefined) {
@@ -237,6 +298,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     const rows = changes.map((item) => ({
       key: item.key,
       expiresAt: item.expiresAt,
+      leaseId: item.leaseId,
       value:
         item.type === "SET"
           ? this.encryptionService.encrypt(item.value!)
@@ -251,8 +313,8 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
     if (!replies || replies.some(([err]) => err))
       throw new Error("Redis rejected KV transaction");
     this.revision++;
-    for (const { key, value, expiresAt } of rows)
-      this.record(key, value, expiresAt);
+    for (const { key, value, expiresAt, leaseId } of rows)
+      this.record(key, value, expiresAt, leaseId);
     if (transaction) this.pending.get(transaction.id)?.(true);
     this.changes.next({
       revision: this.revision,

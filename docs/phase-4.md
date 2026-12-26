@@ -71,3 +71,11 @@ Write `POST /kv/session` with `{"value":"active","ttlMs":30000}`. The optional T
 A key remains visible until its expiration command commits. Clock skew, elections, loss of quorum and a backlog can delay expiration. Do not rely on this mechanism alone for access revocation or secure erasure. Watchers receive a normal deletion event.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check invalid deadlines, automatic deletion, historical reads, stale comparisons and deadline restoration.
+
+## Key leases
+
+POST `/kv/leases/grant` with `{"ttlMs":30000,"changes":[{"type":"SET","key":"worker:1","value":"ready"}]}`. Supply 1 to 256 distinct SET operations. The returned ID identifies the group. The response includes the absolute expiry in Unix milliseconds. POST `/kv/leases/{id}/renew` with `{"ttlMs":60000}` to replace the deadline relative to leader time. DELETE `/kv/leases/{id}` to revoke. An unknown or detached lease returns `applied: false`.
+
+A normal overwrite detaches that key. Renewal rewrites remaining versions at one new revision and emits watch changes. Revocation and expiry delete remaining members at one revision. A stale expiry checks the group's deadline before deleting. As with TTL, deadline enforcement takes effect when the cleanup command commits. Renew before the deadline. The ID is a lookup handle, not an authorization credential.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` for grouped expiry, stale cleanup, renewal, overwrite and revocation.

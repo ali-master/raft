@@ -75,6 +75,12 @@ class TransactionBody {
   @Type(() => Change)
   changes!: Change[];
 }
+class LeaseBody extends TransactionBody {
+  @IsInt() @Min(1) ttlMs!: number;
+}
+class RenewBody {
+  @IsInt() @Min(1) ttlMs!: number;
+}
 class SetValueBody {
   @ValidateIf((obj: SetValueBody) => obj.ttlMs !== undefined)
   @IsInt()
@@ -93,6 +99,70 @@ class CompareBody {
 export class KVStoreController {
   constructor(private readonly kvStoreService: KVStoreService) {}
 
+  @Post("leases/grant")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["ttlMs", "changes"],
+      properties: {
+        ttlMs: { type: "integer", minimum: 1 },
+        changes: changeSchema,
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["id", "expiresAt", "revision", "applied"],
+      properties: {
+        id: { type: "string" },
+        expiresAt: { type: "integer" },
+        revision: { type: "integer" },
+        applied: { type: "boolean" },
+      },
+    },
+  })
+  grant(@Body() body: LeaseBody) {
+    return this.kvStoreService.grant(body.changes, body.ttlMs);
+  }
+  @Post("leases/:id/renew")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["ttlMs"],
+      properties: { ttlMs: { type: "integer", minimum: 1 } },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["applied", "revision"],
+      properties: {
+        applied: { type: "boolean" },
+        revision: { type: "integer" },
+      },
+    },
+  })
+  renew(@Param("id") id: string, @Body() body: RenewBody) {
+    return this.kvStoreService.updateLease(id, body.ttlMs);
+  }
+  @Delete("leases/:id")
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: "object",
+      required: ["applied", "revision"],
+      properties: {
+        applied: { type: "boolean" },
+        revision: { type: "integer" },
+      },
+    },
+  })
+  revoke(@Param("id") id: string) {
+    return this.kvStoreService.updateLease(id);
+  }
   @Post(":key/cas")
   @ApiOperation({
     summary: "Set only when the current value, absence or revision matches",
