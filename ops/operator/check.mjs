@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "vitest";
+import { it } from "node:test";
 import { reconcile, resources } from "./controller.mjs";
 
 const cluster = {

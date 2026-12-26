@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node controller.mjs",
-    "test": "node --test controller.test.mjs"
+    "test": "node --test check.mjs"
   },
   "dependencies": {
     "@kubernetes/client-node": "^2.0.3"
