@@ -38,6 +38,16 @@
         "raft": "dist/cli.js",
       },
     },
+    "ecosystem/create-raft-app": {
+      "name": "create-raft-app",
+      "version": "0.0.0",
+      "bin": {
+        "create-raft-app": "dist/cli.js",
+      },
+      "dependencies": {
+        "@usex/raft": "workspace:^",
+      },
+    },
     "ecosystem/elysia": {
       "name": "@usex/raft-elysia",
       "version": "0.0.0",
@@ -2096,6 +2106,8 @@
     "crc-32": ["crc-32@1.2.2", "", { "bin": { "crc32": "bin/crc32.njs" } }, "sha512-ROmzCKrTnOwybPcJApAA6WBWij23HVfGVNKqqrZpuyZOHqK2CwHSvpGuyt/UNNvaIjEd8X5IFGp4Mh+Ie1IHJQ=="],
 
     "crc32-stream": ["crc32-stream@6.0.0", "", { "dependencies": { "crc-32": "^1.2.0", "readable-stream": "^4.0.0" } }, "sha512-piICUB6ei4IlTv1+653yq5+KoqfBYmj9bw6LqXoOneTMDXk5nM1qt12mFW1caG3LlJXEKW1Bp0WggEmIfQB34g=="],
+
+    "create-raft-app": ["create-raft-app@workspace:ecosystem/create-raft-app"],
 
     "cron": ["cron@4.4.0", "", { "dependencies": { "@types/luxon": "~3.7.0", "luxon": "~3.7.0" } }, "sha512-fkdfq+b+AHI4cKdhZlppHveI/mgz2qpiYxcm+t5E5TsxX7QrLS1VE0+7GENEk9z0EeGPcpSciGv6ez24duWhwQ=="],
 

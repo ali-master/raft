@@ -96,3 +96,9 @@ Import `raft` and run `await app.register(raft(node))` on Fastify 5 before regis
 Run against disposable data. Warm up independently, then call `await benchmark({ label: "baseline", workload: "three-voter-64B", iterations: 1000, concurrency: 4 }, i => leader.appendLog(command(i)))`. Pass a bounded operation that rejects on failure. Include topology, payload size and durability mode in the workload. Count and concurrency are added to the workload ID.
 
 Save the JSON and open two comparable reports in Observatory. The runner records wall duration, successful operations per second, counts and nearest-rank p50, p95 and p99 milliseconds for successes. All-failure runs report zero latency and throughput. Check failures first. This closed-loop runner caps iterations at one million and concurrency at 1,024. The test injects deterministic failures. A local smoke run also applied all 20 writes to a real single-voter node.
+
+## create-raft-app
+
+Run `node ecosystem/create-raft-app/dist/cli.js my-counter` from the built workspace or `create-raft-app my-counter` with the executable installed. The target must be new and its parent must exist. The generator copies the installed core distribution and license to vendor/raft and runs Bun install with dependency scripts disabled. A failed install leaves the new directory for inspection. Run `bun install --ignore-scripts` there to retry.
+
+Enter the project and run `bun start` twice with Node 22.22+ on PATH. The counter advances from 1 to 2 through a local SQLite database, Raft log and loopback TCP endpoint. Run only one process per directory. The starter is deliberately single-voter. The generator test creates a temporary app outside the workspace, rejects overwrite and verifies persistence across separate processes.
