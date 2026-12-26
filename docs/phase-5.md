@@ -26,3 +26,7 @@ Choose **Isolate leader** with at least three running nodes and an elected leade
 ### Stop two nodes
 
 Choose **Stop two nodes** to stop the first two running followers together. This keeps voting membership intact. A three-voter cluster will lose availability. Restore even if one stop fails. The paired stop test covers partial failure, waiting for both operations and rejecting insufficient followers.
+
+### Delay RPCs
+
+Choose **Delay RPCs** to add a random 50–250 ms before each send for ten seconds. Received RPC duration includes the delay. The active timed fault appears in the studio heading. Another timed fault replaces it. Restore clears it early, while already delayed sends finish normally. The deterministic jitter test injects a clock and random source to verify bounds and expiry.

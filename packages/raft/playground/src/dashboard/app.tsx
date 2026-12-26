@@ -579,7 +579,10 @@ function App() {
         {controls && (
           <details className="mb-5 rounded-xl border p-4 text-xs">
             <summary className="cursor-pointer font-medium">
-              Chaos Studio
+              Chaos Studio{" "}
+              {state?.fault && (
+                <span className="text-primary"> · Active {state.fault}</span>
+              )}
             </summary>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {Object.entries(scenarios).map(([name, [label, description]]) => (

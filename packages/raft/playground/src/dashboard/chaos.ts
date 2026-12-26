@@ -1,4 +1,8 @@
 export const scenarios = {
+  jitter: [
+    "Delay RPCs",
+    "Add 50–250 ms of random latency to each outbound RPC for 10 seconds.",
+  ],
   "stop-pair": [
     "Stop two nodes",
     "Stop two running followers concurrently. Three-node clusters will lose quorum.",
@@ -26,4 +30,26 @@ export async function stopPair(
   const results = await Promise.allSettled(followers.slice(0, 2).map(stop));
   for (const result of results)
     if (result.status === "rejected") throw result.reason;
+}
+
+export class PlaygroundFaults {
+  private until = 0;
+  private mode?: "jitter";
+  constructor(
+    private now = Date.now,
+    private random = Math.random,
+  ) {}
+  inject(mode: "jitter") {
+    this.mode = mode;
+    this.until = this.now() + 10_000;
+  }
+  clear() {
+    this.until = 0;
+  }
+  get active() {
+    return this.now() < this.until ? this.mode : undefined;
+  }
+  delay() {
+    return this.active === "jitter" ? 50 + Math.floor(this.random() * 201) : 0;
+  }
 }

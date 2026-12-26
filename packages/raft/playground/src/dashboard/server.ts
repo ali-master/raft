@@ -242,6 +242,7 @@ export class PlaygroundDashboard {
       ready: this.ready,
       busy: this.busy,
       nodes: current.length ? current : this.retainedNodes,
+      fault: this.manager.faults.active,
       blockedLinks: this.manager.getBlockedLinks(),
       commands: this.commands.snapshot(),
       metricsHistory: this.metrics.history,
@@ -473,6 +474,10 @@ export class PlaygroundDashboard {
         );
         break;
       }
+      case "jitter": {
+        this.manager.faults.inject("jitter");
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;
@@ -516,6 +521,7 @@ export class PlaygroundDashboard {
         break;
       }
       case "heal":
+        this.manager.faults.clear();
         await Promise.all(
           this.manager
             .getAllNodes()

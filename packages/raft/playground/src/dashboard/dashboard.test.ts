@@ -1,5 +1,5 @@
 import { sampleHistory, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent   } from "./model";
-import { stopPair, leaderPartition } from "./chaos";
+import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
 import { PlaygroundDashboard } from "./server";
@@ -383,4 +383,17 @@ test("stop pair awaits both stops and propagates partial failure",async()=>{
   })).rejects.toThrow("busy");
   expect(stopped).toEqual(["b"]);
   await expect(stopPair(["a"],async()=>{})).rejects.toThrow("Two");
+});
+
+test("jitter is bounded and expires or clears early",()=>{
+  let now=0;
+  const faults=new PlaygroundFaults(()=>now,()=>0.999);
+  expect(faults.delay()).toBe(0);
+  faults.inject("jitter");
+  expect(faults.delay()).toBe(250);
+  now=10000;
+  expect(faults.delay()).toBe(0);
+  faults.inject("jitter");
+  faults.clear();
+  expect(faults.delay()).toBe(0);
 });

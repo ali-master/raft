@@ -9,6 +9,8 @@ import Redis from "ioredis";
 import type { PlaygroundDashboard } from "../dashboard/server";
 import { ObservatoryStateMachine } from "../dashboard/commands";
 
+import { PlaygroundFaults } from "../dashboard/chaos";
+
 export type StateMachineType = "counter" | "kv";
 
 export interface CleanupableStateMachine {
@@ -46,6 +48,7 @@ export interface ClusterMetrics {
 }
 
 export class ClusterManager {
+  readonly faults = new PlaygroundFaults();
   private nodes: Map<string, NodeInfo> = new Map();
   private raftEngine: RaftEngine;
   private logger: InstanceType<typeof PlaygroundLogger>;
@@ -206,6 +209,8 @@ export class ClusterManager {
       const start = performance.now();
       this.dashboard?.rpc(nodeId, target, type, payload, "sent");
       try {
+        const delay = this.faults.delay();
+        if (delay) await Bun.sleep(delay);
         const result = await send(target, type, payload);
         this.dashboard?.rpc(
           nodeId,
@@ -635,6 +640,7 @@ export class ClusterManager {
     // Step 5: Clear internal state
     if (this.nodes.size) await this.dashboard?.complete();
     this.nodes.clear();
+    this.faults.clear();
     this.blockedLinks.clear();
     this.logger.success("Cluster cleanup completed");
   }
