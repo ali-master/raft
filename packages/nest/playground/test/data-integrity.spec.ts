@@ -182,7 +182,19 @@ describe("Nest playground: committed application data", () => {
     const queue = module.get(TaskQueueService);
     const task = await queue.createTask("audit", { value: 42 });
     expect(queue.getTask(task.id)?.payload).toEqual({ value: 42 });
-    expect((await queue.assignNextTask("worker"))?.id).toBe(task.id);
+    const assignments = await Promise.all(
+      ["a", "b"].map((worker) => queue.assignNextTask(worker)),
+    );
+    const winners = assignments.filter(Boolean);
+    expect(winners).toHaveLength(1);
+    expect(winners[0]?.id).toBe(task.id);
+    const worker = winners[0]!.assignedTo!;
+    const machine = new PlaygroundStateMachine(module.get(ModuleRef));
+    const data = await machine.getSnapshotData();
+    await queue.completeTask(task.id, worker, "done");
+    expect(queue.getTasksByWorker(worker)).toHaveLength(0);
+    await machine.applySnapshot(data);
+    expect(queue.getTasksByWorker(worker)).toEqual(winners);
   });
 
   it("stores a created game and accepts a player", async () => {
@@ -219,10 +231,14 @@ describe("Nest playground: committed application data", () => {
     const task = await queue.createTask("wire", {});
     queue.applyOperation(
       JSON.parse(
-        JSON.stringify({ type: "CREATE", task, timestamp: Date.now() }),
+        JSON.stringify({
+          type: "CREATE",
+          task: { ...task, id: "wire-copy" },
+          timestamp: Date.now(),
+        }),
       ),
     );
-    expect(queue.getTask(task.id)?.createdAt).toBeInstanceOf(Date);
+    expect(queue.getTask("wire-copy")?.createdAt).toBeInstanceOf(Date);
   });
 
   it("reports the actual Raft term and commit index", async () => {

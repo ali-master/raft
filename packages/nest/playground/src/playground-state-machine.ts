@@ -10,6 +10,11 @@ import {
   type LockOperation,
 } from "./scenarios/lock-service/lock-service.service";
 
+import {
+  TaskQueueService,
+  type TaskOperation,
+} from "./scenarios/task-queue/task-queue.service";
+
 export class PlaygroundStateMachine implements StateMachine {
   constructor(private readonly modules: ModuleRef) {}
 
@@ -20,6 +25,10 @@ export class PlaygroundStateMachine implements StateMachine {
 
   private get locks() {
     return this.modules.get(LockService, { strict: false });
+  }
+
+  private get queue() {
+    return this.modules.get(TaskQueueService, { strict: false });
   }
 
   async apply(command: unknown): Promise<void> {
@@ -42,6 +51,20 @@ export class PlaygroundStateMachine implements StateMachine {
           ["ACQUIRE", "RELEASE", "RENEW"].includes(String(command.type))))
     )
       this.locks.applyOperation(command as LockOperation);
+    else if (
+      (command.type === "CREATE" && "task" in command) ||
+      ("taskId" in command &&
+        typeof command.taskId === "string" &&
+        [
+          "ASSIGN",
+          "UPDATE_STATUS",
+          "COMPLETE",
+          "FAIL",
+          "CANCEL",
+          "CLEANUP",
+        ].includes(String(command.type)))
+    )
+      this.queue.applyOperation(command as TaskOperation);
   }
 
   async getSnapshotData(): Promise<Buffer> {
@@ -50,6 +73,7 @@ export class PlaygroundStateMachine implements StateMachine {
         version: 1,
         cache: this.cache.snapshot(),
         locks: this.locks.snapshot(),
+        tasks: this.queue.snapshot(),
       }),
     );
   }
@@ -60,5 +84,6 @@ export class PlaygroundStateMachine implements StateMachine {
       throw new Error("Unsupported playground snapshot");
     this.cache.restore(snapshot.cache);
     this.locks.restore(snapshot.locks ?? []);
+    this.queue.restore(snapshot.tasks ?? []);
   }
 }

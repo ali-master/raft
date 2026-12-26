@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   Injectable,
   BadRequestException,
@@ -31,6 +32,7 @@ export interface Task {
   priority: TaskPriority;
   status: TaskStatus;
   assignedTo?: string;
+  assignmentId?: string;
   createdAt: Date;
   updatedAt: Date;
   startedAt?: Date;
@@ -54,6 +56,7 @@ export interface TaskOperation {
   taskId?: string;
   task?: Partial<Task>;
   workerId?: string;
+  assignmentId?: string;
   status?: TaskStatus;
   result?: any;
   error?: string;
@@ -136,18 +139,20 @@ export class TaskQueueService {
 
     const operation: TaskOperation = {
       type: "ASSIGN",
+      assignmentId: randomUUID(),
       taskId: pendingTask.id,
       workerId,
       timestamp: Date.now(),
     };
 
     await this.raftService.propose(operation);
+    if (pendingTask.assignmentId !== operation.assignmentId) return null;
     this.logger.log(
       `Task ${pendingTask.id} assigned to ${workerId}`,
       "TaskQueue",
     );
 
-    return pendingTask;
+    return { ...pendingTask };
   }
 
   async updateTaskStatus(
@@ -174,6 +179,7 @@ export class TaskQueueService {
 
     const operation: TaskOperation = {
       type: "UPDATE_STATUS",
+      workerId,
       taskId,
       status,
       timestamp: Date.now(),
@@ -301,8 +307,67 @@ export class TaskQueueService {
     return stats;
   }
 
-  // Internal method called by event handler
+  snapshot() {
+    return Array.from(this.tasks.values());
+  }
+
+  private decodeTask(row: Task): Task {
+    if (
+      typeof row?.id !== "string" ||
+      !Object.values(TaskStatus).includes(row.status)
+    ) {
+      throw new Error("Invalid task");
+    }
+    const task = { ...row };
+    for (const key of [
+      "createdAt",
+      "updatedAt",
+      "startedAt",
+      "completedAt",
+      "failedAt",
+    ] as const) {
+      if (row[key] === undefined && key !== "createdAt" && key !== "updatedAt")
+        continue;
+      const date = new Date(row[key]);
+      if (!Number.isFinite(date.getTime()))
+        throw new Error("Invalid task timestamp");
+      task[key] = date;
+    }
+    return task;
+  }
+
+  restore(rows: Task[]) {
+    if (!Array.isArray(rows)) throw new Error("Invalid task snapshot");
+    const tasks = rows.map((row) => this.decodeTask(row));
+    this.tasks.clear();
+    this.tasksByWorker.clear();
+    this.initializeStatusMaps();
+    for (const task of tasks) {
+      this.tasks.set(task.id, task);
+      this.tasksByStatus.get(task.status)!.add(task.id);
+      if (
+        task.assignedTo &&
+        [TaskStatus.ASSIGNED, TaskStatus.PROCESSING].includes(task.status)
+      ) {
+        const ids =
+          this.tasksByWorker.get(task.assignedTo) ?? new Set<string>();
+        ids.add(task.id);
+        this.tasksByWorker.set(task.assignedTo, ids);
+      }
+    }
+  }
+
   applyOperation(operation: TaskOperation) {
+    if (["UPDATE_STATUS", "COMPLETE", "FAIL"].includes(operation.type)) {
+      const current = this.tasks.get(operation.taskId!);
+      if (
+        !current ||
+        (operation.workerId && current.assignedTo !== operation.workerId) ||
+        ![TaskStatus.ASSIGNED, TaskStatus.PROCESSING].includes(current.status)
+      )
+        return;
+    }
+    const start = performance.now();
     switch (operation.type) {
       case "CREATE":
         this.applyCreate(operation);
@@ -326,10 +391,18 @@ export class TaskQueueService {
         this.applyCleanup(operation);
         break;
     }
+    const labels = { node: this.nodeId, type: operation.type };
+    this.metrics.incrementCounter("task_operations_committed_total", labels);
+    this.metrics.observeHistogram(
+      "task_operation_apply_duration_seconds",
+      (performance.now() - start) / 1000,
+      labels,
+    );
   }
 
   private applyCreate(operation: TaskOperation) {
-    const task = operation.task! as Task;
+    const task = this.decodeTask(operation.task as Task);
+    if (this.tasks.has(task.id)) return;
     this.tasks.set(task.id, task);
     this.tasksByStatus.get(TaskStatus.PENDING)?.add(task.id);
 
@@ -345,13 +418,15 @@ export class TaskQueueService {
 
   private applyAssign(operation: TaskOperation) {
     const task = this.tasks.get(operation.taskId!);
-    if (!task) return;
+    if (!task || task.status !== TaskStatus.PENDING || !operation.workerId)
+      return;
+    task.assignmentId = operation.assignmentId;
 
     // Update status tracking
     this.tasksByStatus.get(task.status)?.delete(task.id);
     task.status = TaskStatus.ASSIGNED;
     task.assignedTo = operation.workerId;
-    task.updatedAt = new Date();
+    task.updatedAt = new Date(operation.timestamp);
     this.tasksByStatus.get(TaskStatus.ASSIGNED)?.add(task.id);
 
     // Update worker tracking
@@ -371,10 +446,10 @@ export class TaskQueueService {
 
     this.tasksByStatus.get(task.status)?.delete(task.id);
     task.status = operation.status!;
-    task.updatedAt = new Date();
+    task.updatedAt = new Date(operation.timestamp);
 
     if (operation.status === TaskStatus.PROCESSING) {
-      task.startedAt = new Date();
+      task.startedAt = new Date(operation.timestamp);
     }
 
     this.tasksByStatus.get(operation.status!)?.add(task.id);
@@ -390,8 +465,8 @@ export class TaskQueueService {
     this.tasksByStatus.get(task.status)?.delete(task.id);
     task.status = TaskStatus.COMPLETED;
     task.result = operation.result;
-    task.completedAt = new Date();
-    task.updatedAt = new Date();
+    task.completedAt = new Date(operation.timestamp);
+    task.updatedAt = new Date(operation.timestamp);
     this.tasksByStatus.get(TaskStatus.COMPLETED)?.add(task.id);
 
     this.tasksByWorker.get(task.assignedTo!)?.delete(task.id);
@@ -401,7 +476,6 @@ export class TaskQueueService {
     this.metrics.incrementCounter("tasks_processed_total", {
       node: this.nodeId,
       status: "completed",
-      type: task.type,
     });
   }
 
@@ -417,7 +491,7 @@ export class TaskQueueService {
       task.status = TaskStatus.PENDING;
       task.assignedTo = undefined;
       task.error = operation.error;
-      task.updatedAt = new Date();
+      task.updatedAt = new Date(operation.timestamp);
       this.tasksByStatus.get(TaskStatus.PENDING)?.add(task.id);
 
       this.tasksByWorker.get(operation.workerId!)?.delete(task.id);
@@ -429,8 +503,8 @@ export class TaskQueueService {
       this.tasksByStatus.get(task.status)?.delete(task.id);
       task.status = TaskStatus.FAILED;
       task.error = operation.error;
-      task.failedAt = new Date();
-      task.updatedAt = new Date();
+      task.failedAt = new Date(operation.timestamp);
+      task.updatedAt = new Date(operation.timestamp);
       this.tasksByStatus.get(TaskStatus.FAILED)?.add(task.id);
 
       this.tasksByWorker.get(task.assignedTo!)?.delete(task.id);
@@ -440,7 +514,6 @@ export class TaskQueueService {
       this.metrics.incrementCounter("tasks_processed_total", {
         node: this.nodeId,
         status: "failed",
-        type: task.type,
       });
     }
   }
@@ -451,7 +524,7 @@ export class TaskQueueService {
 
     this.tasksByStatus.get(task.status)?.delete(task.id);
     task.status = TaskStatus.CANCELLED;
-    task.updatedAt = new Date();
+    task.updatedAt = new Date(operation.timestamp);
     this.tasksByStatus.get(TaskStatus.CANCELLED)?.add(task.id);
 
     if (task.assignedTo) {
@@ -523,11 +596,13 @@ export class TaskQueueService {
 
       // Cleanup old tasks
       tasksToCleanup.forEach((taskId) => {
-        this.raftService.propose({
-          type: "CLEANUP",
-          taskId,
-          timestamp: Date.now(),
-        });
+        this.raftService
+          .propose({
+            type: "CLEANUP",
+            taskId,
+            timestamp: now,
+          })
+          .catch((error) => this.logger.error(String(error)));
       });
 
       if (tasksToCleanup.length > 0) {

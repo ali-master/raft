@@ -99,3 +99,9 @@ Run `bun run --cwd packages/nest/playground build` and `bun run --cwd packages/n
 Acquisition includes a unique ID generated before proposal. The state machine arbitrates competing acquisitions in log order, checks the owner and acquisition ID on renewal and release, and computes deadlines from the replicated timestamp. Snapshot restoration rebuilds the owner index. The ID correlates a proposal with its result. External resources still require a separately enforced fencing protocol.
 
 Run `bun run --cwd packages/nest/playground test -t "ownership|concurrent lock"` to check readback, concurrent claims, renewal, early expiration, release and snapshot restoration.
+
+## Playground queue
+
+The queue applies commands after commitment and admits an assignment only while its task is pending. A proposal ID identifies the winning claim. Task timestamps use replicated values, and JSON input is decoded into Date instances. Restoration rebuilds worker and status indexes. Completion and failure counters use the registered node and status labels.
+
+Run `bun run --cwd packages/nest/playground test -t "task|queue"` to race two workers, complete the task, restore the assignment and verify JSON date handling.
