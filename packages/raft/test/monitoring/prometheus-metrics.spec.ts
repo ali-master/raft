@@ -29,6 +29,27 @@ describe("prometheusMetrics", () => {
     expect(metrics).toContain("raft_network_latency_seconds");
   });
 
+  it("removes old role series only for the changing node and cluster", async () => {
+    const metrics = {
+      state: RaftState.LEADER,
+      currentTerm: 1,
+      logLength: 0,
+      commitIndex: 0,
+      peerCount: 2,
+      systemMetrics: { cpuUsage: 0, memoryUsage: 0, diskUsage: 0, uptime: 0 },
+    } as RaftMetrics;
+    prometheusMetrics.updateRaftMetrics("a", "one", metrics);
+    prometheusMetrics.updateRaftMetrics("a", "two", metrics);
+    prometheusMetrics.updateRaftMetrics("a", "one", {
+      ...metrics,
+      state: RaftState.FOLLOWER,
+    });
+    const result = await prometheusMetrics.getMetrics();
+    expect(result).not.toContain('cluster_id="one",state="leader"');
+    expect(result).toContain('cluster_id="one",state="follower"');
+    expect(result).toContain('cluster_id="two",state="leader"');
+  });
+
   it("should update Raft metrics", async () => {
     const raftMetrics: RaftMetrics = {
       currentTerm: 5,

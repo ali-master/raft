@@ -108,3 +108,7 @@ const node = new RaftNode({
 Initialize the application's provider, context manager, sampling policy and exporter before starting the nodes. Shut down the provider after the nodes. Omitting `tracer` disables the instrumentation. Redis and custom transports share the optional W3C `traceparent` envelope field. Preserve this field in custom codecs. Only accept trace context from trusted cluster peers. The library sends no baggage or command bodies. Client and server spans use the RPC method and cluster, node and peer identifiers. RPC errors mark the span without exporting exception contents. Treat identifiers as operational metadata.
 
 Run `bun run --cwd packages/raft test run test/integration/transport.spec.ts test/network` to check a remote AppendEntries parent, matching trace ID and attribute allowlist with a real in-memory SDK exporter. No external collector is needed.
+
+## Prometheus role series
+
+Enable `metrics.enablePrometheus` and serve `await node.getPrometheusMetrics()` from a private scrape endpoint per node. The state gauge exports one current role per node and cluster. Values are 0 for follower, 1 for candidate and 2 for leader. A role change removes the previous label set on the next metrics update. Run `bun run --cwd packages/raft test run test/monitoring` to verify that demoting a node leaves another cluster with the same node ID untouched.

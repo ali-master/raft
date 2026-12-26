@@ -161,10 +161,11 @@ export class PrometheusMetrics {
         : metrics.state === RaftState.CANDIDATE
           ? 1
           : 2;
-    (this.metrics.get("raft_state") as promClient.Gauge)?.set(
-      { ...labels, state: metrics.state },
-      stateValue,
-    );
+    const role = this.metrics.get("raft_state") as promClient.Gauge;
+    for (const state of Object.values(RaftState)) {
+      if (state !== metrics.state) role.remove({ ...labels, state });
+    }
+    role.set({ ...labels, state: metrics.state }, stateValue);
 
     // System metrics
     (this.metrics.get("system_cpu_usage_percent") as promClient.Gauge)?.set(
