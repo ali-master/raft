@@ -191,6 +191,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     super();
     for (const value of [
       config.network.batchSize,
+      config.network.maxPendingEntries,
       config.network.replicationTimeout,
     ]) {
       if (
@@ -453,6 +454,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.leadershipTransferInProgress)
       throw new RaftValidationException("Leadership transfer is in progress");
 
+    const limit = this.config.network.maxPendingEntries;
+    if (
+      limit !== undefined &&
+      this.log.getLastIndex() - this.lastApplied >= limit
+    )
+      throw new RaftReplicationException("Replication backlog is full");
     this.stateMachine.validateCommand?.(applicationCommandPayload);
     const started = performance.now();
     try {

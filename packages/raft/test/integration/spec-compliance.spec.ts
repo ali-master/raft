@@ -194,6 +194,36 @@ describe("Raft specification and durable state", () => {
     expect(node.getLog().getLastIndex()).toBe(3);
   });
 
+  it("enforces backpressure before log allocation until application completes", async () => {
+    const { node, config, state } = await createNode();
+    await node.forceElection();
+    config.network.maxPendingEntries = 0;
+    expect(() => new RaftNode(config, new State())).toThrow(
+      "replication limit",
+    );
+    config.network.maxPendingEntries = 1;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const apply = vi.spyOn(state, "apply").mockImplementationOnce(async (n) => {
+      await gate;
+      state.values.push(n);
+    });
+    const pending = node.appendLog(1);
+    try {
+      await vi.waitFor(() => expect(apply).toHaveBeenCalled());
+      const before = node.getLog().getLastIndex();
+      await expect(node.appendLog(2)).rejects.toThrow("backlog");
+      expect(node.getLog().getLastIndex()).toBe(before);
+    } finally {
+      release();
+      await pending;
+    }
+    await node.appendLog(3);
+    expect(state.values).toEqual([1, 3]);
+  });
+
   it("reports snapshot persistence or state-machine failures to its caller", async () => {
     const { node, state } = await createNode();
     await node.forceElection();

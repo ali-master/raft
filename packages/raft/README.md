@@ -274,6 +274,7 @@ All intervals/timeouts below are **milliseconds**, except `redis.ttl`, which is 
 | `peers`                                                              | Unset                                                                  | Complete initial voting membership, including self. Keep the same list across nodes.                 |
 | `electionTimeout`                                                    | `[300, 500]`                                                           | Randomized election timeout range.                                                                   |
 | `heartbeatInterval`                                                  | `150`                                                                  | Leader heartbeat interval; keep below election timeout.                                              |
+| `network.maxPendingEntries` | unset | Reject application writes when the unapplied log reaches the configured count. |
 | `checkQuorum` | `false` | Step down when recent voter contacts no longer form a quorum. |
 | `maxLogEntries`, `snapshotThreshold`                                 | `10000`, `1000`                                                        | Log/snapshot thresholds.                                                                             |
 | `redis.host`, `redis.port`, `redis.db`                               | `REDIS_HOST` or `localhost`; `REDIS_PORT` or `6379`; `REDIS_DB` or `0` | Redis connection.                                                                                    |

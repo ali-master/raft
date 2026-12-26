@@ -47,3 +47,9 @@ Run `bun run --cwd packages/raft test run test/integration/deduplication.spec.ts
 A follower missing the previous index responds with its first missing index. For a mismatched term it provides that term and its earliest retained index. The leader jumps to the end of the matching local term or the suggested start. Missing or invalid hints retain the one-index retry behavior. Hints never advance matchIndex or confirm commitment. Requests preceding the retained log still trigger snapshot transfer.
 
 Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integration/spec-compliance.spec.ts -t "conflicting term"`. Tests cover short logs, both term-match cases, an oversized hint, fallback and non-mutating rejection.
+
+## Replication backpressure
+
+Set `network.maxPendingEntries` to a positive integer to bound the number of log entries waiting for application. The option is disabled by default. A leader rejects the next application write before allocating a log entry when the difference between its last log index and last applied index reaches the limit. No-op and membership traffic can continue. A timeout alone does not release capacity. Retry with backoff and the same client sequence number.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t backpressure`. A stalled state machine at a limit of one blocks the second write without growing the log. Completing application admits the next request.
