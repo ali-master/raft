@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiProperty } from "@nestjs/swagger";
 import { IsString } from "class-validator";
+import { Observable } from "rxjs";
 import { ConfigService } from "@nestjs/config";
 import type { KVQuota } from "./kv-state-machine";
 import { KVStateMachine } from "./kv-state-machine";
@@ -62,6 +63,22 @@ export class KVSpaces {
         maxBytes: quota.maxBytes,
       });
     }
+  }
+  watchVersion(key: string) {
+    return new Observable<ReturnType<KVSpaces["version"]>>((subscriber) => {
+      const subscription = this.machine.events.subscribe({
+        next: (event) => {
+          if (
+            event.changes === null ||
+            event.changes.some((change) => change.key === key)
+          )
+            subscriber.next(this.version(key));
+        },
+        complete: () => subscriber.complete(),
+      });
+      subscriber.next(this.version(key));
+      return () => subscription.unsubscribe();
+    });
   }
   versions(key: string) {
     return this.machine.getVersions(key).map((item) => item.revision);

@@ -1,4 +1,5 @@
 import {
+  Sse,
   Query,
   Post,
   ParseIntPipe,
@@ -10,6 +11,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { ApiTags, ApiResponse, ApiQuery, ApiProperty } from "@nestjs/swagger";
+import { map } from "rxjs";
 import { ConfigService } from "@nestjs/config";
 import { Ajv } from "ajv";
 import type { ValidateFunction } from "ajv";
@@ -143,6 +145,27 @@ export class ConfigurationController {
   ) {
     const { revision, settings } = await this.read(service, environment);
     return { revision, enabled: settings?.flags?.[flag] === true };
+  }
+  @Sse("watch")
+  @Environment()
+  @ApiResponse({
+    status: 200,
+    content: { "text/event-stream": { schema: { type: "string" } } },
+  })
+  watch(
+    @Param("service") service: string,
+    @Query("environment") environment?: string,
+  ) {
+    const key = spacePrefix("config", service) + environmentKey(environment);
+    return this.spaces.watchVersion(key).pipe(
+      map((item) => ({
+        type: "configuration",
+        id: String(item?.revision ?? 0),
+        data: item
+          ? { settings: JSON.parse(item.value), revision: item.revision }
+          : { settings: null, revision: null },
+      })),
+    );
   }
   @Get("versions")
   @Environment()

@@ -157,3 +157,11 @@ Supply `KV_CONFIG_SCHEMAS` as a JSON array in trusted server configuration. For 
 Publishing and rollback both check the selected schema before proposing a command. Invalid documents return 400 without advancing the log. Unlisted pairs retain the base document and flag checks. Changing the schema does not rewrite existing documents.
 
 Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.
+
+### Live configuration watch
+
+Listen for named `configuration` events from `GET /configuration/{service}/watch?environment=prod` via SSE. The first event contains the local settings and modification revision or two nulls for an unpublished document. Each update or snapshot installation sends the current view again. Reconnecting clients receive the latest local document. The stream may omit intermediate versions across disconnections.
+
+Protect the endpoint like configuration reads since it sends entire settings. Reconnecting to an older replica can yield a stale revision. Use the version list to audit missed changes.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "configuration|compiles the SDK"` to verify these routes and the generated client.

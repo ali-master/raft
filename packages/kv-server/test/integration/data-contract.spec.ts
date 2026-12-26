@@ -967,9 +967,9 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("validates a configuration schema before proposing a change", async () => {
-    const route = `${baseUrl  }/configuration/schema-test`;
+    const route = `${baseUrl}/configuration/schema-test`;
     const publish = (settings: unknown, env = "prod") =>
-      fetch(`${route  }?environment=${  env}`, {
+      fetch(`${route}?environment=${env}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ settings }),
@@ -985,5 +985,40 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect(app.get(RaftNode).getCommitIndex()).toBe(before);
     expect((await publish({ workers: 1 })).status).toBe(201);
     expect((await publish({ workers: 0 }, "dev")).status).toBe(201);
+  });
+
+  it("streams the current configuration then only the selected environment", async () => {
+    const route = `${baseUrl  }/configuration/live-test`;
+    const publish = async (env: string, n: number) =>
+      fetch(`${route  }?environment=${  env}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { n } }),
+      });
+    await publish("prod", 11);
+    const stream = await fetch(`${route  }/watch?environment=prod`, {
+      signal: AbortSignal.timeout(4500),
+    });
+    expect(stream.headers.get("content-type")).toContain("text/event-stream");
+    const reader = stream.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const until = async (part: string) => {
+      while (!text.includes(part)) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("SSE ended");
+        text += decoder.decode(value, { stream: true });
+      }
+    };
+    try {
+      await until('"n":11');
+      await publish("dev", 12);
+      await publish("prod", 13);
+      await until('"n":13');
+      expect(text).not.toContain('"n":12');
+      expect(text.match(/event: configuration/g)).toHaveLength(2);
+    } finally {
+      await reader.cancel();
+    }
   });
 });
