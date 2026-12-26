@@ -323,37 +323,52 @@ describe("Raft specification and durable state", () => {
     });
   });
 
-  it("preserves unsnapshotted logs and hard state across WAL compaction and restart", async () => {
-    const { node, config } = await createNode();
-    await node.stop();
-    const dataDir = join(config.persistence.dataDir, "compaction");
-    const options = {
-      dataDir,
-      maxSegmentSize: 300,
-      maxWalSize: 600,
-      syncInterval: 0,
-      compressionEnabled: false,
-      checksumEnabled: true,
-    };
-    const writer = new WALEngine(options, node.getLogger());
-    wals.push(writer);
-    await writer.initialize();
-    await writer.appendMetadata({
-      term: 9,
-      votedFor: "candidate",
-      commitIndex: 12,
-    });
-    for (let i = 1; i <= 12; i++) await writer.appendLogEntry(entry(i, 9, i));
-    await writer.compact();
-    await writer.close();
-    const reader = new WALEngine(options, node.getLogger());
-    wals.push(reader);
-    await reader.initialize();
-    const state = await new WALRecovery(reader, node.getLogger()).recover();
-    expect(state.term).toBe(9);
-    expect(state.votedFor).toBe("candidate");
-    expect(state.logs.map((log) => log.index)).toEqual(
-      Array.from({ length: 12 }, (_, i) => i + 1),
-    );
-  });
+  it.each([0, 6])(
+    "preserves hard state and uncovered logs across WAL compaction at index %i",
+    async (boundary) => {
+      const { node, config } = await createNode();
+      await node.stop();
+      const dataDir = join(config.persistence.dataDir, "compaction");
+      const options = {
+        dataDir,
+        maxSegmentSize: 300,
+        maxWalSize: 600,
+        syncInterval: 0,
+        compressionEnabled: false,
+        checksumEnabled: true,
+      };
+      const writer = new WALEngine(options, node.getLogger());
+      wals.push(writer);
+      await writer.initialize();
+      await writer.appendMetadata({
+        term: 9,
+        votedFor: "candidate",
+        commitIndex: 12,
+      });
+      for (let i = 1; i <= 12; i++) await writer.appendLogEntry(entry(i, 9, i));
+      const before = await writer.getStats();
+      if (boundary) {
+        await writer.appendSnapshot({
+          lastIncludedIndex: boundary,
+          lastIncludedTerm: 9,
+          data: Buffer.from("[1,2,3,4,5,6]"),
+        });
+      }
+      await writer.compact();
+      const after = await writer.getStats();
+      if (boundary)
+        expect(after.segmentCount).toBeLessThan(before.segmentCount);
+      else expect(after.segmentCount).toBe(before.segmentCount);
+      await writer.close();
+      const reader = new WALEngine(options, node.getLogger());
+      wals.push(reader);
+      await reader.initialize();
+      const state = await new WALRecovery(reader, node.getLogger()).recover();
+      expect(state.term).toBe(9);
+      expect(state.votedFor).toBe("candidate");
+      expect(state.logs.map((log) => log.index)).toEqual(
+        Array.from({ length: 12 - boundary }, (_, i) => boundary + i + 1),
+      );
+    },
+  );
 });

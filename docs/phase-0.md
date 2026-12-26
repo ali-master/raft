@@ -51,3 +51,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 The voting configuration follows the latest configuration entry in the local log, including a pending joint or final entry. Redis stores the applied configuration separately. On restart or log replacement, the node discovers the latest unapplied configuration again. Replacing the pending entry restores the previous membership. Peer lists must contain unique nonempty IDs. Snapshot-only recovery of membership requires separate handling.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "latest received|serializes concurrent"` for pending voters, restart, invalid payload rejection and rollback. Run `bun run --cwd packages/raft test run test/membership.spec.ts` for cluster transitions.
+
+## R9 — WAL compaction
+
+The WAL size limit triggers a compaction attempt. The engine flushes pending entries and requires a snapshot marker with accessible file data or inline bytes. It removes only complete inactive segments containing log entries covered by that snapshot. Mixed segments, votes, commit metadata, newer entries and the active segment remain. The size limit is a soft threshold. Monitor available space because metadata-heavy segments may prevent reclamation.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/persistence/` to exercise all nine original core cases and WAL regressions. Compaction tests reopen the WAL with no snapshot and with a snapshot covering half of the log, then verify the vote, term and exact remaining indices.

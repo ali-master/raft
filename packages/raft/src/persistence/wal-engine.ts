@@ -147,59 +147,45 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
       }
     }
 
-    // For segments, we need to read and filter entries
-    // This is more complex as segments might contain mixed entries
-    // For now, we'll mark segments for compaction if they might contain
-    // entries before the given index
-    const segmentsToCheck: WALSegment[] = [];
-
-    for (const segment of Array.from(this.segments.values())) {
-      // We'll need to check segments individually
-      segmentsToCheck.push(segment);
-    }
-
-    for (const segment of segmentsToCheck) {
-      const entries = await this.readSegment(segment);
-      const hasEntriesBeforeIndex = entries.some(
-        (entry) =>
-          entry.type === WALEntryType.LOG_ENTRY &&
-          (entry.data as LogEntry).index < index,
-      );
-
-      if (hasEntriesBeforeIndex) {
-        // Mark for compaction rather than immediate removal
-        segment.status = WALSegmentStatus.COMPACTED;
-        await this.updateSegmentMetadata(segment);
-      }
-    }
-
-    this.logger.info("WAL truncated log entries before index", {
-      beforeIndex: index,
-      segmentsMarkedForCompaction: segmentsToCheck.length,
-    });
+    // Disk segments can mix log entries with hard state. Only compact() may prune them.
   }
 
   public async compact(): Promise<void> {
-    const totalSize = await this.getTotalSize();
-    if (totalSize < this.options.maxWalSize) {
-      return;
-    }
+    await this.sync();
+    if ((await this.getTotalSize()) < this.options.maxWalSize) return;
 
-    const segments = Array.from(this.segments.values())
-      .filter((s) => s.status === WALSegmentStatus.SEALED)
-      .sort((a, b) => a.startSequence - b.startSequence);
-
-    const segmentsToCompact = segments.slice(
-      0,
-      Math.floor(segments.length / 2),
+    const marker = this.inMemoryEntries.findLast(
+      (entry) => entry.type === WALEntryType.SNAPSHOT,
     );
+    if (!marker) return;
+    const snapshot = marker.data as WALSnapshot;
+    if (snapshot.filePath) await fs.access(snapshot.filePath);
+    else if (!snapshot.data.length) return;
 
-    for (const segment of segmentsToCompact) {
-      segment.status = WALSegmentStatus.COMPACTED;
+    let removed = 0;
+    for (const segment of this.segments.values()) {
+      if (
+        segment.status === WALSegmentStatus.ACTIVE ||
+        segment === this.activeSegment ||
+        segment.endSequence >= marker.sequence
+      )
+        continue;
+      const entries = await this.readSegment(segment);
+      if (
+        entries.length === 0 ||
+        entries.length !== segment.endSequence - segment.startSequence + 1 ||
+        !entries.every(
+          (entry) =>
+            entry.type === WALEntryType.LOG_ENTRY &&
+            entry.sequence < marker.sequence &&
+            (entry.data as LogEntry).index <= snapshot.lastIncludedIndex,
+        )
+      )
+        continue;
       await this.removeSegment(segment.id);
+      if (!this.segments.has(segment.id)) removed++;
     }
-
-    this.emit("compaction", { segments: segmentsToCompact.length });
+    this.emit("compaction", { segments: removed });
   }
 
   public async sync(): Promise<void> {
