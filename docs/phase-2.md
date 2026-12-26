@@ -87,3 +87,9 @@ Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts`. Three r
 Set `network.snapshotChunkBytes` to a positive integer on the sending node. Omit it for single-buffer compatibility. Upgrade receiving members first. Every intermediate reply must confirm the expected next byte offset. The leader checks role and term between pieces and advances replication only after the final acknowledgement. Keep the TCP frame limit above the base64-encoded chunk plus metadata. Both endpoints still need memory for a complete application snapshot.
 
 Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/snapshot.spec.ts test/integration/spec-compliance.spec.ts`. The real TCP test transfers 90,008 bytes across three chunks and checks exact offsets, lengths, final markers and the restored Unicode value.
+
+## End-to-end snapshot integrity
+
+The leader attaches one SHA-256 digest of the snapshot boundary, voter and learner configuration, and original binary payload to every piece. The receiver binds that digest to the transfer and verifies the assembled bytes before updating application or log state. This check is separate from the on-disk RAFT1 integrity check. Legacy requests without a checksum remain compatible. A checksum detects accidental damage and does not authenticate peers.
+
+Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/integration/spec-compliance.spec.ts -t "TCP|checksum|chunk"`. A bad digest must leave the application, first log index and commit index unchanged. Valid multi-piece transfers retain their exact content.

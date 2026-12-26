@@ -43,6 +43,18 @@ export type ReadConsistency =
   | { mode: "local" | "linearizable" | "lease" }
   | { mode: "bounded-stale"; maxAgeMs: number };
 
+function transferChecksum(
+  data: Buffer,
+  index: number,
+  term: number,
+  configuration?: ConfigurationChangePayload,
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([index, term, configuration]))
+    .update(data)
+    .digest("hex");
+}
+
 function encodeSnapshot(
   data: Buffer,
   configuration: ConfigurationChangePayload,
@@ -1819,6 +1831,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         { size: snapshotData.length },
       );
 
+      const checksum = transferChecksum(
+        snapshotData,
+        lastIncludedIndex,
+        lastIncludedTerm,
+        configuration,
+      );
       const chunkSize =
         this.config.network.snapshotChunkBytes ??
         Math.max(1, snapshotData.length);
@@ -1834,6 +1852,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           lastIncludedIndex,
           lastIncludedTerm,
           offset,
+          checksum,
           ...(configuration ? { configuration } : {}),
           data,
           done,
@@ -1928,6 +1947,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       lastIncludedIndex,
       lastIncludedTerm,
       configuration,
+      request.checksum,
     ]);
     if (offset === 0) {
       this.incomingSnapshot = undefined;
@@ -2012,6 +2032,17 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       };
     const snapshotData = await this.receiveSnapshotChunk(request);
     if (snapshotData && request.term === this.currentTerm) {
+      if (
+        request.checksum !== undefined &&
+        request.checksum !==
+          transferChecksum(
+            snapshotData,
+            request.lastIncludedIndex,
+            request.lastIncludedTerm,
+            request.configuration,
+          )
+      )
+        throw new RaftStorageException("Snapshot transfer checksum mismatch");
       try {
         const snapshotDir = this.config.persistence.dataDir;
         const snapshotFileName = `snapshot-${request.lastIncludedTerm}-${request.lastIncludedIndex}.snap`;

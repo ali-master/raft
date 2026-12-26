@@ -39,6 +39,7 @@ export interface InstallSnapshotRequest {
   lastIncludedIndex: number;
   lastIncludedTerm: number;
   configuration?: ConfigurationChangePayload;
+  checksum?: string;
   offset: number;
   data: Buffer;
   done: boolean;

@@ -488,6 +488,26 @@ describe("Raft specification and durable state", () => {
     },
   );
 
+  it("rejects a snapshot transfer checksum mismatch before application", async () => {
+    const { node, state } = await createNode();
+    const request = {
+      term: 2,
+      leaderId: "leader",
+      lastIncludedIndex: 3,
+      lastIncludedTerm: 1,
+      offset: 0,
+      data: Buffer.from("[1]"),
+      done: true,
+      checksum: "0".repeat(64),
+    };
+    await expect(node.handleInstallSnapshot(request)).rejects.toThrow(
+      "checksum mismatch",
+    );
+    expect(state.values).toEqual([]);
+    expect(node.getCommitIndex()).toBe(0);
+    expect(node.getLog().getFirstIndex()).toBe(1);
+  });
+
   it("assembles ordered snapshot chunks only for one boundary and leader", async () => {
     const { node, state, config } = await createNode();
     const first = {
