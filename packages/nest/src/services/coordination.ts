@@ -4,7 +4,11 @@ import type { StateMachine, RaftNode } from "@usex/raft";
 import { RAFT_NODE, RAFT_MODULE_OPTIONS } from "../constants";
 import type { RaftModuleOptions } from "../interfaces";
 
-interface Operation { op: "increment"; name: string; delta: number }
+interface Operation {
+  op: "increment";
+  name: string;
+  delta: number;
+}
 type Result = number | null;
 interface Command {
   __raftCoordination: 1;
@@ -15,7 +19,7 @@ function internal(command: unknown): command is Command {
   return (
     !!command &&
     typeof command === "object" &&
-    Object.hasOwn(command, "__raftCoordination")
+    Object.getOwnPropertyDescriptor(command, "__raftCoordination") !== undefined
   );
 }
 

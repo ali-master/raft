@@ -1,15 +1,8 @@
 import { rm, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import {
-  
-  
-  RaftNode,
-  RaftEngine,
-  MemoryStorage,
-  LogLevel
-} from "@usex/raft";
-import type {StateMachine, RaftReceiver} from "@usex/raft";
+import { RaftNode, RaftEngine, MemoryStorage, LogLevel } from "@usex/raft";
+import type { StateMachine, RaftReceiver } from "@usex/raft";
 import { RAFT_NODE } from "./constants";
 
 export async function createRaftTestCluster<T>(
@@ -18,7 +11,7 @@ export async function createRaftTestCluster<T>(
 ) {
   if (!Number.isSafeInteger(count) || count < 1)
     throw new RangeError("Invalid cluster size");
-  const ids = Array.from({ length: count }, (_, i) => `test-${  i}`);
+  const ids = Array.from({ length: count }, (_, i) => `test-${i}`);
   const receivers = new Map<string, RaftReceiver>();
   const isolated = new Set<string>();
   const root = await mkdtemp(join(tmpdir(), "nest-raft-"));
