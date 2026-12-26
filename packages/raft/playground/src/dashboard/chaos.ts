@@ -1,4 +1,8 @@
 export const scenarios = {
+  rolling: [
+    "Rolling restart",
+    "Recreate one voter at a time and hand off leadership. Requires a healthy cluster.",
+  ],
   restart: [
     "Restart during replication",
     "Append one increment and restart a follower when the leader sends entries.",

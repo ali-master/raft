@@ -549,6 +549,62 @@ export class PlaygroundDashboard {
         await this.manager.waitForStability();
         break;
       }
+      case "rolling": {
+        const voters = leader?.node.getActiveConfiguration();
+        const nodes = this.manager.getAllNodes();
+        if (
+          !leader ||
+          !voters ||
+          voters.oldPeers ||
+          voters.newPeers.length < 3 ||
+          voters.newPeers.length !== nodes.length ||
+          this.manager.getBlockedLinks().length ||
+          this.manager.faults.active ||
+          nodes.some(
+            (info) =>
+              info.config.voting.enableWeighting ||
+              !voters.newPeers.includes(info.nodeId) ||
+              !info.node.isRunning(),
+          )
+        )
+          throw new Error(
+            "Restore a stable cluster of at least three unweighted voters first",
+          );
+        await this.manager.waitForStability();
+        for (const id of [
+          ...voters.newPeers.filter((id) => id !== leader.nodeId),
+          leader.nodeId,
+        ]) {
+          const current = this.manager.getLeader();
+          if (
+            !current ||
+            this.manager.getFollowers().length !== nodes.length - 1
+          )
+            throw new Error("Cluster lost stability");
+          if (current.nodeId === id) {
+            await current.node.transferLeadership(
+              this.manager.getFollowers()[0]!.nodeId,
+            );
+            await this.manager.waitForStability();
+            if (this.manager.getLeader()?.nodeId === id)
+              throw new Error("Leadership handoff failed");
+          }
+          await this.manager.restartNode(id);
+          await this.manager.waitForStability();
+          const target = this.manager.getLeader()!.node.getCommitIndex();
+          const deadline = Date.now() + 10000;
+          while (this.manager.getNode(id)!.node.getLastApplied() < target) {
+            if (Date.now() > deadline)
+              throw new Error("Restarted voter did not catch up");
+            await Bun.sleep(100);
+          }
+          this.journal.publish("rolling_restart", id, {
+            message: "Voter caught up",
+            index: target,
+          });
+        }
+        break;
+      }
       case "write":
         await this.manager.appendToLeader({ type: "increment", value: 1 });
         break;

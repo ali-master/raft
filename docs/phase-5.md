@@ -60,3 +60,7 @@ Choose **Interrupt Redis** to reject new commands on the playground nodes' main 
 ### Restart during replication
 
 Choose **Restart during replication** on a healthy cluster. This submits an increment and triggers a single follower recreation when the leader sends a nonempty AppendEntries to it. The operation waits for the write, restart and cluster stabilization. A failed operation may have incremented the counter. The Docker suite's restart test checks that the original follower was replaced and its applied index catches up.
+
+### Rolling restart
+
+Run on a healthy unweighted cluster of at least three voters without partitions, timed faults or joint membership. The studio recreates each voter once using the current binary, transfers leadership before replacing a leader, waits for stability and allows up to ten seconds for each replacement to apply the sampled commit index. Inspect the rolling restart events for progress. A failure stops the sequence. Restore and inspect before attempting another run. This simulates deployment order without installing a new version. The Docker suite checks all three node identities and a subsequent write.

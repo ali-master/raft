@@ -339,3 +339,11 @@ test("restart during replication replaces the follower and catches up",async()=>
   expect(current).not.toBe(follower.node);
   await eventually(()=>current.getLastApplied()===manager.getLeader()!.node.getCommitIndex());
 },25000);
+
+test("rolling restart replaces every node and permits subsequent proposals", async()=>{
+  const nodes=manager.getAllNodes();
+  const response=await post({action:"rolling"});
+  expect(await response.text()).toContain('"ok":true');
+  for(const info of nodes) expect(manager.getNode(info.nodeId)!.node).not.toBe(info.node);
+  expect((await post({action:"write"})).status).toBe(200);
+},45000);
