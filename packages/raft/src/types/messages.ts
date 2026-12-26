@@ -21,9 +21,11 @@ export interface AppendEntriesRequest {
   prevLogTerm: number;
   entries: LogEntry[];
   leaderCommit: number;
+  leaseMs?: number;
 }
 
 export interface AppendEntriesResponse {
+  leaseGranted?: boolean;
   conflictIndex?: number;
   conflictTerm?: number;
   term: number;

@@ -278,20 +278,18 @@ describe("Raft specification and durable state", () => {
     config.network.batchSize = 2;
     node.nextIndex.set("peer", 1);
     const replies: Array<(ok: boolean) => void> = [];
-    const send = vi
-      .spyOn(node.network, "sendAppendEntries")
-      .mockImplementation(
-        (_, request) =>
-          new Promise((resolve) => {
-            replies.push((success) =>
-              resolve({
-                term: request.term,
-                success,
-                lastLogIndex: request.prevLogIndex + request.entries.length,
-              }),
-            );
-          }),
-      );
+    const send = vi.spyOn(node.network, "sendAppendEntries").mockImplementation(
+      (_, request) =>
+        new Promise((resolve) => {
+          replies.push((success) =>
+            resolve({
+              term: request.term,
+              success,
+              lastLogIndex: request.prevLogIndex + request.entries.length,
+            }),
+          );
+        }),
+    );
     const done = node.replicateLogToPeer("peer");
     expect(
       send.mock.calls.map(([, r]) => r.entries.map((e) => e.index)),
@@ -306,6 +304,46 @@ describe("Raft specification and durable state", () => {
     await done;
     expect(node.nextIndex.get("peer")).toBe(7);
     expect(node.matchIndex.get("peer")).toBe(6);
+  });
+
+  it("blocks voting for the lease promise and renews the guard on restart", async () => {
+    const initial = await createNode();
+    await expect(initial.node.read(() => 1, { mode: "lease" })).rejects.toThrow(
+      "disabled",
+    );
+    await initial.node.stop();
+    initial.config.leaderLeaseMs = 5000;
+    expect(() => new RaftNode(initial.config, new State())).toThrow("half");
+    initial.config.leaderLeaseMs = 500;
+    const { node, config } = await createNode(initial.config);
+    const probe = {
+      term: 2,
+      leaderId: "leader",
+      prevLogIndex: 0,
+      prevLogTerm: 0,
+      entries: [],
+      leaderCommit: 0,
+      leaseMs: 500,
+    };
+    expect((await node.handleAppendEntries(probe)).leaseGranted).toBe(true);
+    const vote = {
+      term: 3,
+      candidateId: "other",
+      lastLogIndex: 0,
+      lastLogTerm: 0,
+    };
+    expect((await node.handleVoteRequest(vote)).voteGranted).toBe(false);
+    await node.stop();
+    const restarted = await createNode(config);
+    expect(
+      (await restarted.node.handleVoteRequest({ ...vote, term: 4 }))
+        .voteGranted,
+    ).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 1020));
+    expect(
+      (await restarted.node.handleVoteRequest({ ...vote, term: 5 }))
+        .voteGranted,
+    ).toBe(true);
   });
 
   it("reports snapshot persistence or state-machine failures to its caller", async () => {

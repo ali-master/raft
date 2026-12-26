@@ -47,6 +47,7 @@ describe("playground regression paths", () => {
     snapshotThreshold = 10000,
     weights?: number[],
     checkQuorum = false,
+    leaderLeaseMs?: number,
   ) {
     const dir = await mkdtemp(join(tmpdir(), "raft-regression-"));
     directories.push(dir);
@@ -59,6 +60,9 @@ describe("playground regression paths", () => {
         peers,
         snapshotThreshold,
         checkQuorum,
+        ...(leaderLeaseMs
+          ? { leaderLeaseMs, electionTimeout: [600, 900] as [number, number] }
+          : {}),
         voting: {
           enableWeighting: !!weights,
           defaultWeight: 1,
@@ -291,6 +295,22 @@ describe("playground regression paths", () => {
     await until(() => counter.value === 7);
     expect(learner.getPeers()).toEqual(leader.getPeers());
     await expect(leader.promoteLearner(id)).rejects.toThrow("registered");
+  }, 20000);
+
+  it("reuses a leader lease only until the conservative deadline", async () => {
+    const { members } = await cluster(3, 10000, undefined, false, 200);
+    const leader = members.find((n) => n.getState() === RaftState.LEADER)!;
+    await leader.appendLog(1);
+    const read = () =>
+      leader.read(() => leader.getLastApplied(), { mode: "lease" });
+    const index = await read();
+    const first = leader.confirmedRead;
+    expect(first!.leaseUntil).toBeGreaterThan(first!.started);
+    expect(await read()).toBe(index);
+    expect(leader.confirmedRead).toBe(first);
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    expect(await read()).toBe(index);
+    expect(leader.confirmedRead).not.toBe(first);
   }, 20000);
 
   it("steps down with checkQuorum when a majority stops responding", async () => {

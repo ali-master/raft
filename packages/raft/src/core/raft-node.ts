@@ -37,7 +37,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 export type ReadConsistency =
-  | { mode: "local" | "linearizable" }
+  | { mode: "local" | "linearizable" | "lease" }
   | { mode: "bounded-stale"; maxAgeMs: number };
 
 function encodeSnapshot(
@@ -188,9 +188,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private changingMembership = false;
   private readonly contacts = new Map<string, number>();
   private leadershipStarted = 0;
+  private votesBlockedUntil = 0;
   private confirmedRead:
     | {
         started: number;
+        leaseUntil: number;
         configuration: ConfigurationChangePayload;
         term: number;
       }
@@ -216,6 +218,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if ((config.network.pipelineDepth ?? 1) > 1 && !config.network.batchSize)
       throw new RaftValidationException(
         "Replication pipeline requires a batch size",
+      );
+    if (
+      config.leaderLeaseMs !== undefined &&
+      (!Number.isSafeInteger(config.leaderLeaseMs) ||
+        config.leaderLeaseMs < 1 ||
+        2 * config.leaderLeaseMs >= config.electionTimeout[0])
+    )
+      throw new RaftValidationException(
+        "Leader lease must be positive and shorter than half the minimum election timeout",
       );
     const priority = config.electionPriority ?? 0;
     if (!Number.isFinite(priority) || priority < 0 || priority > 1)
@@ -295,6 +306,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (this.redisListenerActive) return;
     try {
       if (this.storage.status === "end") await this.storage.connect();
+      // A restarted voter must outwait any promise made before its crash.
+      if (this.config.leaderLeaseMs)
+        this.votesBlockedUntil =
+          performance.now() + 2 * this.config.leaderLeaseMs;
       this.network.resume();
       if (!this.initialized) await this.loadPersistedState(); // Loads term, votedFor, commitIndex, lastApplied, and activeConfiguration
 
@@ -595,6 +610,22 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     if (!this.isRunning())
       throw new RaftValidationException("Cannot read from a stopped node");
     if (policy.mode === "local") return view();
+    if (policy.mode === "lease") {
+      const lease = this.config.leaderLeaseMs;
+      if (!lease)
+        throw new RaftValidationException("Leader leases are disabled");
+      const confirmed = this.confirmedRead;
+      if (
+        !confirmed ||
+        this.state !== RaftState.LEADER ||
+        this.currentTerm !== confirmed.term ||
+        this.activeConfiguration !== confirmed.configuration ||
+        this.lastApplied < this.commitIndex ||
+        performance.now() >= confirmed.leaseUntil
+      )
+        await this.confirmRead(this.leadershipTransferInProgress ? 0 : lease);
+      return view();
+    }
     if (policy.mode === "bounded-stale") {
       if (!Number.isSafeInteger(policy.maxAgeMs) || policy.maxAgeMs < 0)
         throw new RaftValidationException("Invalid maximum read age");
@@ -615,6 +646,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   }
 
   public async readIndex(): Promise<number> {
+    return this.confirmRead(0);
+  }
+
+  private async confirmRead(leaseMs: number): Promise<number> {
     const started = performance.now();
     const term = this.currentTerm;
     const index = this.commitIndex;
@@ -630,6 +665,12 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       );
 
     const voters = new Set([this.config.nodeId]);
+    if (leaseMs)
+      this.votesBlockedUntil = Math.max(
+        this.votesBlockedUntil,
+        started + 2 * leaseMs,
+      );
+    const promised = new Set([this.config.nodeId]);
     // Do not reuse heartbeats started before the read.
     if (!this.hasQuorum(voters)) {
       const probe: AppendEntriesRequest = {
@@ -638,6 +679,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         prevLogIndex: index,
         prevLogTerm: term,
         leaderCommit: index,
+        ...(leaseMs ? { leaseMs } : {}),
         entries: [],
       };
       await Promise.all(
@@ -657,8 +699,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
               reply.term === term &&
               reply.success &&
               reply.lastLogIndex >= index
-            )
+            ) {
               voters.add(id);
+              if (reply.leaseGranted === true) promised.add(id);
+            }
           }),
       );
     }
@@ -674,7 +718,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       throw new RaftReplicationException(
         "ReadIndex could not confirm an applied quorum",
       );
-    this.confirmedRead = { started, configuration, term };
+    const leaseUntil =
+      leaseMs && this.hasQuorum(promised) ? started + leaseMs : 0;
+    this.confirmedRead = { started, configuration, term, leaseUntil };
     return index;
   }
 
@@ -1072,6 +1118,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     }
     if (
       !this.redisListenerActive ||
+      performance.now() < this.votesBlockedUntil ||
       this.currentTerm !== startingTerm ||
       this.state === RaftState.LEADER
     )
@@ -2513,6 +2560,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         await this.replicateLogToPeer(targetPeerId);
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
+      if (this.config.leaderLeaseMs) {
+        this.confirmedRead = undefined;
+        await new Promise((resolve) =>
+          setTimeout(resolve, 2 * this.config.leaderLeaseMs!),
+        );
+        if (this.state !== RaftState.LEADER || this.currentTerm !== term)
+          throw new RaftReplicationException("Lost leadership before handover");
+      }
       await this.network.sendTimeoutNowRequest(targetPeerId, {
         term,
         leaderId: this.config.nodeId,
@@ -2607,6 +2662,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     });
 
     if (
+      performance.now() < this.votesBlockedUntil ||
       this.state === RaftState.LEADER ||
       Date.now() - this.lastLeaderContact < this.config.electionTimeout[0]
     ) {
@@ -2927,6 +2983,11 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       return { term: this.currentTerm, voteGranted: false, voterWeight };
     }
 
+    if (
+      performance.now() < this.votesBlockedUntil ||
+      request.term !== this.currentTerm
+    )
+      return { term: this.currentTerm, voteGranted: false, voterWeight };
     // Grant vote
     this.votedFor = request.candidateId;
     await this.persistState();
@@ -3082,7 +3143,17 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       if (stale()) return reject();
     }
 
+    const grant =
+      request.leaseMs &&
+      request.leaseMs === this.config.leaderLeaseMs &&
+      this.getPeers().includes(this.config.nodeId);
+    if (grant)
+      this.votesBlockedUntil = Math.max(
+        this.votesBlockedUntil,
+        performance.now() + 2 * request.leaseMs!,
+      );
     return {
+      ...(grant ? { leaseGranted: true } : {}),
       term: this.currentTerm,
       success: true,
       lastLogIndex: request.prevLogIndex + request.entries.length,

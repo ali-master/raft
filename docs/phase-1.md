@@ -89,3 +89,13 @@ Set `network.batchSize` to an entry count and `network.pipelineDepth` to the num
 Each in-flight Redis response uses a connection. Start with a low depth and monitor connections, replication lag and timeout rates. A follower can reject a speculative batch that arrives before its predecessor. The next round retries from the confirmed position.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t pipeline`. Three requests are held simultaneously, then acknowledged in reverse order with a late first-batch failure. The confirmed tail remains intact.
+
+## Leader leases
+
+Experimental and disabled by default. Configure the same positive integer `leaderLeaseMs` on all voters, strictly less than half the minimum election timeout. Call `await node.read(() => counter.value, {mode: "lease"})`. The initial read performs a fresh quorum check. Only explicit matching lease promises from a voting majority allow reuse. Peers without support can confirm a normal barrier. A lease is invalidated on leadership or membership changes, and an unapplied commit requires another barrier.
+
+The leader counts from probe start using monotonic time. Promising voters refuse votes and local campaigns for twice the requested interval, including a full quiet period after restart. An explicit transfer waits out the window. This may delay failover. Never reduce or disable the guard on a restarted voter until every old lease has expired. Use a coordinated shutdown for configuration changes.
+
+**Clock assumptions.** The fastest monotonic clock must advance at less than twice the rate of the slowest across all hosts, including pauses. Avoid VM suspension, clock resets or environments where that bound is unknown. Use default ReadIndex when these assumptions cannot be met. No clock-drift or physical crash campaign has been run.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/integration/playground-regressions.spec.ts -t "lease promise|leader lease"`. The tests verify configured duration bounds, refusal of votes across a restart, successful voting after expiry, reuse on three voters and a fresh probe after the deadline.
