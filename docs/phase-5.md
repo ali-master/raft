@@ -159,3 +159,9 @@ Open **Seeded Raft simulator**, set an unsigned 32-bit seed, 1–500 virtual tic
 The fixed three-voter model uses randomized election deadlines, majority votes with log freshness, full-prefix AppendEntries, current-term commits and delayed or dropped messages. Every 29 ticks a partition toggles. Every 41 ticks a node stops or restarts with its durable vote, term and log. It checks election safety, leader completeness and conflicting committed entries. It omits production transports, storage failures, membership changes and snapshotting. It tests a model, independently of the library integration suite.
 
 Run `bun run --cwd packages/raft/playground test`. The sweep covers 2,000 scenarios of 100 ticks, with maximum delay 1 + seed modulo 6, loss percentage seed modulo 31 and reversed ties for even seeds. Additional tests require deterministic replay, healthy commits, scheduling sensitivity, input bounds and zero commits under complete packet loss.
+
+## Bounded formal verification
+
+[Raft.tla](../formal/Raft.tla) models nondeterministic campaigns, votes, elections, replication and commits. [Raft.cfg](../formal/Raft.cfg) bounds the search to three voters, two terms, one log slot and a quorum of two. TLC checks type safety, election safety, committed-value agreement and the presence of committed entries on later active leaders. The model abstracts acknowledgements as current votes or matching copies. It excludes message queues, liveness, dynamic membership, multiple slots, persistence and implementation-level behavior.
+
+Use Java and a trusted [TLA+ tools release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). Run `TLA_JAR=/absolute/path/to/tla2tools.jar ./formal/check.sh`. With v1.7.4 TLC explored 2,247 distinct states without violating the invariants. The script also requires TLC to reject a negative control with quorum one. These results apply to the bounded model only.
