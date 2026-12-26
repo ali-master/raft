@@ -133,3 +133,9 @@ Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts test/int
 Pass `gzipCodec()` for compressed JSON or `gzipCodec(messagePack)` for compressed binary messages as the fourth argument of `TcpTransport`. All peers must agree on both layers. The frame limit applies before and after compression. Gzip runs synchronously on each request and response and can increase latency for small heartbeats. Keep it disabled on paths mixing secrets with attacker-controlled data.
 
 Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts` to check the expanded limit and compressed round trip.
+
+## WebSocket
+
+Use `new WebSocketTransport(id, endpoints, maxFrameBytes, codec)` with the TCP address map, optional limit (16 MiB by default) and matching codecs (JSON by default). Each RPC opens one binary WebSocket at the root path. Clients require a known peer and a running listener. The receiving side closes idle sockets after 30 seconds. Shutdown terminates pending requests. Use a private, trusted network or authenticated tunnel. The built-in endpoint speaks plaintext ws and validates claimed sender IDs without authenticating them.
+
+Run `bun run --cwd packages/raft test run test/integration/websocket.spec.ts` for voting, unknown peer rejection, restart and deadline cancellation.
