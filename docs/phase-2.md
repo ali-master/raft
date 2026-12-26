@@ -127,3 +127,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 Import `messagePack` from `@usex/raft` and set `new TcpTransport(id, endpoints, 16 * 1024 * 1024, messagePack)` on all peers. The fourth argument defaults to `jsonCodec`. Both codecs use the existing length prefix, RPC checks and base64 snapshot representation. Keep application payloads JSON-compatible for persistence. The wire format is fixed per listener. Coordinate a stopped-cluster cutover because peers do not negotiate codecs.
 
 Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts test/integration/tcp.spec.ts` to exercise both formats on loopback.
+
+## Message compression
+
+Pass `gzipCodec()` for compressed JSON or `gzipCodec(messagePack)` for compressed binary messages as the fourth argument of `TcpTransport`. All peers must agree on both layers. The frame limit applies before and after compression. Gzip runs synchronously on each request and response and can increase latency for small heartbeats. Keep it disabled on paths mixing secrets with attacker-controlled data.
+
+Run `bun run --cwd packages/raft test run test/integration/wire.spec.ts` to check the expanded limit and compressed round trip.

@@ -1,18 +1,13 @@
 import { it, expect } from "vitest";
-import {
-  
-  TcpTransport,
-  MessageType,
-  messagePack
-} from "../../src";
-import type {WireCodec} from "../../src";
+import { TcpTransport, MessageType, messagePack, gzipCodec } from "../../src";
+import type { WireCodec } from "../../src";
 async function roundtrip(codec: WireCodec) {
   const peers = {
     a: { host: "127.0.0.1", port: 0 },
     b: { host: "127.0.0.1", port: 0 },
   };
   const a = new TcpTransport("a", peers, 8192, codec);
-    const b = new TcpTransport("b", peers, 8192, codec);
+  const b = new TcpTransport("b", peers, 8192, codec);
   const data = Buffer.from([0, 255, 1, 2]);
   try {
     await a.start(async () => ({ term: 0 }));
@@ -50,4 +45,15 @@ async function roundtrip(codec: WireCodec) {
 it("sends a MessagePack frame in both directions", async () => {
   expect([0x81, 0xde, 0xdf]).toContain(messagePack.encode({ ok: true })[0]);
   await roundtrip(messagePack);
+});
+
+it("bounds both compressed and expanded messages", async () => {
+  const codec = gzipCodec(messagePack);
+  const input = { value: "a".repeat(4096) };
+  const bytes = codec.encode(input);
+  expect(bytes.length).toBeLessThan(256);
+  expect(() => codec.decode(bytes, 256)).toThrow();
+  expect(() => codec.encode(input, 256)).toThrow();
+  expect(codec.decode(bytes, 8192)).toEqual(input);
+  await roundtrip(codec);
 });

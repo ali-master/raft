@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from "node:zlib";
 import { unpack, pack } from "msgpackr";
 import { RaftCommandType } from "../types";
 import { calculateChecksum } from "../utils/checksum";
@@ -5,7 +6,7 @@ import { MessageType } from "../constants";
 import type { RaftRequest, RaftReply } from "../types";
 
 export interface WireCodec {
-  encode: (value: unknown) => Buffer;
+  encode: (value: unknown, limit?: number) => Buffer;
   decode: (bytes: Buffer, limit: number) => unknown;
 }
 export const jsonCodec: WireCodec = {
@@ -16,6 +17,20 @@ export const messagePack: WireCodec = {
   encode: (value) => Buffer.from(pack(value)),
   decode: (bytes) => unpack(bytes),
 };
+export function gzipCodec(inner: WireCodec = jsonCodec): WireCodec {
+  return {
+    encode(value, limit = 16 * 1024 * 1024) {
+      const bytes = inner.encode(value, limit);
+      if (bytes.length > limit) throw new Error("Raft frame too large");
+      return gzipSync(bytes);
+    },
+    decode(bytes, limit) {
+      const raw = gunzipSync(bytes, { maxOutputLength: limit });
+      if (raw.length > limit) throw new Error("Raft frame too large");
+      return inner.decode(raw, limit);
+    },
+  };
+}
 export function encodeRpc(
   value: RaftRequest | RaftReply,
   limit: number,
@@ -31,6 +46,7 @@ export function encodeRpc(
           },
         }
       : value,
+    limit,
   );
   if (!body.length || body.length > limit)
     throw new Error("Raft frame too large");
