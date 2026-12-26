@@ -64,3 +64,7 @@ Choose **Restart during replication** on a healthy cluster. This submits an incr
 ### Rolling restart
 
 Run on a healthy unweighted cluster of at least three voters without partitions, timed faults or joint membership. The studio recreates each voter once using the current binary, transfers leadership before replacing a leader, waits for stability and allows up to ten seconds for each replacement to apply the sampled commit index. Inspect the rolling restart events for progress. A failure stops the sequence. Restore and inspect before attempting another run. This simulates deployment order without installing a new version. The Docker suite checks all three node identities and a subsequent write.
+
+### Automatic safety checks
+
+Each displayed frame checks for multiple leaders in a term, conflicts between committed log entries and violations of applied ≤ commit ≤ last log index. Election checks also include retained leader events. Different terms may temporarily have different leaders. Uncommitted suffixes can diverge. Alerts are scoped to the sampled view, with gaps possible during reconnection and beyond retention limits. The safety checks test covers each violation and the uncommitted exception. These checks are diagnostic and cannot prove correctness.

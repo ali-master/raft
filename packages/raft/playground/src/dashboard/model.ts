@@ -162,3 +162,36 @@ export function logDiff(nodes: DashboardNode[]) {
       return { index, cells, conflict: versions.size > 1 };
     });
 }
+
+export function safetyIssues(
+  nodes: DashboardNode[],
+  events: ObservatoryEvent[],
+) {
+  const issues = new Set<string>();
+  const leaders = new Map<number, string>();
+  const committed = new Map<number, string>();
+  function elected(term: number, id: string) {
+    const first = leaders.get(term);
+    if (first && first !== id) issues.add(`Multiple leaders in term ${term}`);
+    leaders.set(term, id);
+  }
+  for (const event of events)
+    if (event.type === "leader_elected" && typeof event.data.term === "number")
+      elected(event.data.term, event.nodeId);
+  for (const node of nodes) {
+    if (node.running && node.role === "leader") elected(node.term, node.id);
+    if (
+      node.lastApplied > node.commitIndex ||
+      node.commitIndex > node.lastLogIndex
+    )
+      issues.add(`Invalid applied, commit or log index on ${node.id}`);
+    for (const entry of node.log) {
+      if (entry.index > node.commitIndex) continue;
+      const version = [entry.term, entry.type, entry.variant].join("/");
+      if (committed.has(entry.index) && committed.get(entry.index) !== version)
+        issues.add(`Conflicting committed entries at #${entry.index}`);
+      committed.set(entry.index, version);
+    }
+  }
+  return [...issues];
+}

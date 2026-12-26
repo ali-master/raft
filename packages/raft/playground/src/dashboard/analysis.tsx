@@ -1,4 +1,4 @@
-import { logDiff, electionSteps, describeEvent  } from "./model";
+import { safetyIssues, logDiff, electionSteps, describeEvent  } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
 import type { ObservatoryEvent } from "./journal";
@@ -71,11 +71,26 @@ export function Analysis({
   state: DashboardState;
   events: ObservatoryEvent[];
 }) {
+  const issues = safetyIssues(state.nodes, events);
   return (
     <section
       aria-label="Cluster analysis"
       className="mb-5 divide-y rounded-xl border px-4 text-xs"
     >
+      {issues.length ? (
+        <ul role="alert" className="py-4 text-destructive">
+          {issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-4 text-muted-foreground">
+          Safety checks ·{" "}
+          {state.nodes.length
+            ? "No violations observed in retained data"
+            : "Waiting for nodes"}
+        </p>
+      )}
       <details className="py-4">
         <summary className="cursor-pointer font-medium">
           Election replay

@@ -1,4 +1,4 @@
-import { sampleHistory, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent   } from "./model";
+import { sampleHistory, safetyIssues, quorumFor, positions, logDiff, inspectFrame, electionSteps, describeEvent    } from "./model";
 import { stopPair, PlaygroundFaults, leaderPartition  } from "./chaos";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { HISTORY_LIMIT, EventJournal } from "./journal";
@@ -446,4 +446,19 @@ test("Redis outage auto-recovers and leaves shutdown available",()=>{
   expect(faults.rejectRedis("quit")).toBe(false);
   now=10000;
   expect(faults.rejectRedis("get")).toBe(false);
+});
+
+test("safety checks distinguish divergent uncommitted tails from conflicts",()=>{
+  const a=node("a","leader");
+  const b=node("b","leader");
+  a.log=[{index:2,term:1,type:"APPLICATION" as DashboardNode["log"][number]["type"], variant:1}];
+  b.log=[{...a.log[0],variant:2}];
+  expect(safetyIssues([a,b],[])).toHaveLength(2);
+  b.term=2;
+  b.lastApplied=b.commitIndex=1;
+  expect(safetyIssues([a,b],[])).toEqual([]);
+  const journal=new EventJournal();
+  journal.publish("leader_elected","c",{term:1});
+  b.lastApplied=2;
+  expect(safetyIssues([a,b],journal.history)).toHaveLength(2);
 });
