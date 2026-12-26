@@ -84,3 +84,9 @@ Expand **Replication heatmap** to compare the last 20 samples in the selected fr
 ## Snapshot explorer
 
 Compare creation events by node, term, included index, application byte count and change from the previous retained snapshot on that node. In live control sessions choose **Verify latest files** to read `GET /api/snapshots`. The response contains current encoded lengths including headers and verification results. No snapshot contents or paths are returned. A missing, legacy, concurrently replaced or damaged file may be unverified. Checks are point-in-time and read files into memory. The snapshot explorer tests verify per-node deltas and the HTTP metadata allowlist with real snapshots.
+
+## WAL inspector
+
+In a live controlled session, open **WAL inspector** and choose **Read segments**. Expand individual reports for the last 16 persisted record headers. The index represents the entry index, snapshot boundary or metadata commit index. `GET /api/wal` uses `await node.getLog().inspectWAL()`. A disabled WAL yields no report. Payloads, votes, paths and checksums are excluded.
+
+The scan rereads every known segment, checks its metadata against the engine, decodes compressed records and verifies sizes and enabled checksums. Pending buffered writes are excluded. Concurrent rotation or writes can yield a changed or unreadable result. Retry when idle before diagnosing corruption. This is a read-only check, with no automatic repair. Run `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts` for disk corruption, payload isolation and tail limits. The Docker suite checks the three-node endpoint.

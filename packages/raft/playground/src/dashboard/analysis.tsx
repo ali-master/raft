@@ -5,7 +5,8 @@ import {
   quorumFor,
   logDiff,
   lagBand,
-  electionSteps, describeEvent 
+  electionSteps,
+  describeEvent,
 } from "./model";
 import { useState } from "react";
 import type { DashboardState } from "./server";
@@ -250,33 +251,44 @@ export function Analysis({
           ))}
         </div>
       </details>
+      {state.controls && (
+        <details className="py-4">
+          <summary className="cursor-pointer font-medium">
+            WAL inspector
+          </summary>
+          <WalCheck />
+        </details>
+      )}
     </section>
   );
 }
 
-function SnapshotCheck() {
-  const [results, setResults] = useState<
-    {
-      nodeId: string;
-      status: string;
-      index?: number;
-      term?: number;
-      size?: number;
-    }[]
-  >([]);
+function useInspection<T>(path: string) {
+  const [results, setResults] = useState<T[]>([]);
   const [status, setStatus] = useState("");
   async function check() {
     setStatus("Checking");
     setResults([]);
     try {
-      const response = await fetch("/api/snapshots");
+      const response = await fetch(path);
       if (!response.ok) throw new Error();
       setResults(await response.json());
-      setStatus(`Checked at ${  new Date().toLocaleTimeString()}`);
+      setStatus(`Checked at ${new Date().toLocaleTimeString()}`);
     } catch {
       setStatus("Inspection failed");
     }
   }
+  return { results, status, check };
+}
+
+function SnapshotCheck() {
+  const { results, status, check } = useInspection<{
+    nodeId: string;
+    status: string;
+    index?: number;
+    term?: number;
+    size?: number;
+  }>("/api/snapshots");
   return (
     <div className="space-y-2">
       <Button
@@ -293,6 +305,45 @@ function SnapshotCheck() {
           {r.index !== undefined &&
             `· T${r.term} · #${r.index} · ${r.size} encoded bytes`}
         </p>
+      ))}
+    </div>
+  );
+}
+
+function WalCheck() {
+  const { results, status, check } = useInspection<{
+    nodeId: string;
+    status: string;
+    report?: {
+      records: number;
+      segments: number;
+      bytes: number;
+      tail: { index: number; term: number; sequence: number; type: string }[];
+    };
+  }>("/api/wal");
+  return (
+    <div className="mt-4 space-y-3">
+      <Button
+        size="sm"
+        onClick={() => void check()}
+        disabled={status === "Checking"}
+      >
+        Read segments
+      </Button>
+      <p role="status">{status}</p>
+      {results.map(({ nodeId, status: health, report }) => (
+        <details key={nodeId}>
+          <summary className="cursor-pointer">
+            {nodeId} · {health}{" "}
+            {report &&
+              `· ${report.records} records · ${report.segments} segments · ${report.bytes} B`}
+          </summary>
+          {report?.tail.map((r) => (
+            <p className="mono my-1" key={r.sequence}>
+              {r.sequence} · {r.type} · T{r.term} · #{r.index}
+            </p>
+          ))}
+        </details>
       ))}
     </div>
   );

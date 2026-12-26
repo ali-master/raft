@@ -357,3 +357,12 @@ test("snapshot explorer exposes verified metadata without returning state",async
   expect(result.status).toBe("Verified");
   expect(Object.keys(result).sort()).toEqual(["index","nodeId","size","status","term"]);
 });
+
+test("WAL inspector checks every node and excludes command data",async()=>{
+  const results=await (await fetch(`${dashboard.url}/api/wal`)).json() as {status:string;report:{tail:unknown[]}}[];
+  expect(results).toHaveLength(3);
+  for(const row of results){
+    expect(row.status).toBe("Verified");
+    expect(Object.keys(row.report.tail.at(-1) as object).sort()).toEqual(["index","sequence","term","type"]);
+  }
+});

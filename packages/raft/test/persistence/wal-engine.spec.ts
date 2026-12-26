@@ -45,6 +45,19 @@ describe("wALEngine", () => {
     }
   });
 
+  it("inspects disk records without returning payloads and detects disk damage", async()=>{
+    for(let i=1;i<=18;i++) await walEngine.appendMetadata({term:i,commitIndex:i,votedFor:"private voter"});
+    await walEngine.sync();
+    const view=await walEngine.inspect();
+    expect(view.records).toBe(18);
+    expect(view.tail).toHaveLength(16);
+    expect(view.tail[0]?.term).toBe(3);
+    expect(JSON.stringify(view)).not.toContain("private voter");
+    const file=(await fs.readdir(testDataDir)).find(name=>name.endsWith(".wal"))!;
+    await fs.appendFile(path.join(testDataDir,file), "invalid");
+    await expect(walEngine.inspect()).rejects.toThrow();
+  });
+
   it("replays mixed compressed WAL records and stops on corruption", async () => {
     await walEngine.appendMetadata({ term: 1, commitIndex: 0, votedFor: "n" });
     await walEngine.close();

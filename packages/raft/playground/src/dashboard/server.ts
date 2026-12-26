@@ -323,6 +323,26 @@ export class PlaygroundDashboard {
         },
       );
     }
+    if (request.method === "GET" && path === "/api/wal") {
+      const results = [];
+      for (const { nodeId, node } of this.manager.getAllNodes()) {
+        try {
+          const report = await node.getLog().inspectWAL();
+          results.push({
+            nodeId,
+            status: report
+              ? report.checksums
+                ? "Verified"
+                : "Unchecked"
+              : "Disabled",
+            report,
+          });
+        } catch {
+          results.push({ nodeId, status: "Changed or unreadable" });
+        }
+      }
+      return json(200, results);
+    }
     if (request.method === "GET" && path === "/api/snapshots") {
       const results = [];
       for (const { nodeId, node } of this.manager.getAllNodes()) {

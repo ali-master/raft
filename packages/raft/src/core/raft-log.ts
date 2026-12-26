@@ -437,6 +437,10 @@ export class RaftLog<TCommand = unknown> {
     }
   }
 
+  public async inspectWAL() {
+    return this.walEngine?.inspect();
+  }
+
   public async compactWAL(): Promise<void> {
     if (this.walEngine) {
       await this.walEngine.compact();

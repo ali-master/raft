@@ -225,6 +225,55 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     await this.sync();
   }
 
+  public async inspect() {
+    await this.flushTask;
+    const tail: {
+      sequence: number;
+      type: WALEntry["type"];
+      term: number;
+      index: number;
+    }[] = [];
+    let records = 0;
+    let bytes = 0;
+    const segments = [...this.segments.values()].sort(
+      (a, b) => a.startSequence - b.startSequence,
+    );
+    for (const segment of segments) {
+      const meta = JSON.parse(
+        await fs.readFile(this.getMetadataPath(segment.id), "utf8"),
+      ) as WALSegment;
+      if (
+        meta.id !== segment.id ||
+        meta.startSequence !== segment.startSequence ||
+        meta.endSequence !== segment.endSequence ||
+        meta.size !== segment.size ||
+        meta.status !== segment.status
+      )
+        throw new Error("WAL metadata changed or invalid");
+      const entries = await this.readSegment(meta);
+      records += entries.length;
+      bytes += meta.size;
+      for (const { sequence, type, data } of entries.slice(-16)) {
+        const term = "term" in data ? data.term : data.lastIncludedTerm;
+        const index =
+          "index" in data
+            ? data.index
+            : "commitIndex" in data
+              ? data.commitIndex
+              : data.lastIncludedIndex;
+        tail.push({ sequence, type, term, index });
+      }
+      if (tail.length > 16) tail.splice(0, tail.length - 16);
+    }
+    return {
+      segments: segments.length,
+      records,
+      bytes,
+      tail,
+      checksums: this.options.checksumEnabled,
+    };
+  }
+
   public async getStats(): Promise<WALStats> {
     const totalSize = await this.getTotalSize();
     const entries = await this.countEntries();
@@ -310,10 +359,10 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
       record.length >= 512 &&
       Buffer.byteLength(record) <= maxCompressedRecordBytes
     ) {
-      const compressed = `gz1:${  gzipSync(record).toString("base64")}`;
+      const compressed = `gz1:${gzipSync(record).toString("base64")}`;
       if (compressed.length < Buffer.byteLength(record)) record = compressed;
     }
-    const data = `${record  }\n`;
+    const data = `${record}\n`;
 
     const file = await fs.open(segmentPath, "a");
     try {
