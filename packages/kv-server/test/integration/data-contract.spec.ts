@@ -808,4 +808,27 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     for (const raw of ["*999999\r\n", "*1\r\n$9999999\r\n", "*1\r\n$1\r\nx!!"])
       expect(() => readFrame(Buffer.from(raw))).toThrow();
   });
+
+  it("discovers leased service instances and ignores obsolete registrations", async () => {
+    const path = `${baseUrl  }/registry/db`;
+    const submit = (url: string, ttlMs = 10000) =>
+      fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instance: "db-1", url, ttlMs }),
+      });
+    const list = async () => await (await fetch(path)).json();
+    expect((await submit("file:///etc/hosts")).status).toBe(400);
+    const one = await (await submit("https://db.internal")).json();
+    expect(one.applied).toBe(true);
+    const replacement = await (await submit("https://new.internal")).json();
+    expect((await kv.updateLease(one.id)).applied).toBe(false);
+    expect(await list()).toEqual([
+      { instance: "db-1", url: "https://new.internal" },
+    ]);
+    expect((await kv.updateLease(replacement.id, 20)).applied).toBe(true);
+    await vi.waitFor(async () => expect(await list()).toEqual([]), {
+      timeout: 4000,
+    });
+  });
 });

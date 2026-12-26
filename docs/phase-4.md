@@ -111,3 +111,11 @@ Set `KV_RESP_PORT=6390` on a development leader for an optional plaintext listen
 Use `new Redis({ host: "127.0.0.1", port: 6390, protocol: 2 })` with ioredis. Supported commands are PING, GET, SET with optional EX or PX, MGET, MSET, DEL and QUIT. Connection setup supports SELECT 0, minimal INFO and CLIENT SETINFO. HELLO returns NOPROTO for fallback. Unsupported commands return an error. Strings must be UTF-8. Requests are RESP arrays of bulk strings capped at 1 MiB and 513 elements. Batch operations use at most 256 keys. MSET requires distinct keys. The listener permits 64 simultaneous sockets and closes idle clients after 30 seconds.
 
 Requests on a connection run in order. SET and MSET write through Raft. GET and MGET serve local data. Use the actual Redis server for features outside this subset. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts -t "RESP2"` for real ioredis negotiation and pipelining, malformed frames, Unicode and deletion counts.
+
+## Service registry
+
+POST `/registry/{service}` with `{"instance":"api-1","url":"https://api.internal","ttlMs":30000}`. The server validates HTTP or HTTPS addresses without connecting to them. Service and instance IDs use the namespace character rules. GET the same path for a sorted local list of instance and URL pairs. A valid lease means the registration is retained. It does not prove network reachability.
+
+Use the returned lease ID with the standard renew and revoke endpoints. Registering the same instance detaches the old lease. Missed renewals trigger committed removal through the TTL sweep. Only allow trusted writers to register destinations and check destinations at the consumer before use. Registry routes are separate from tenant routes and have no tenant authentication.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to check URL validation, replacement, stale lease revocation and automatic expiry.

@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { publicKey, isPublicKey } from "./spaces";
+import { spacePrefix, publicKey, isPublicKey } from "./spaces";
 import { Observable } from "rxjs";
 import type { MessageEvent } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
@@ -106,6 +106,36 @@ export class KVStoreService {
     )
       throw new BadRequestException("Expected distinct lease writes");
     changes.forEach((item) => publicKey(item.key));
+    return this.grantInternal(changes, ttlMs);
+  }
+  async register(
+    service: string,
+    instance: string,
+    url: string,
+    ttlMs: number,
+  ) {
+    const key = spacePrefix("registry", service) + instance;
+    return this.grantInternal([{ key, type: "SET", value: url }], ttlMs);
+  }
+  async discover(service: string) {
+    const prefix = spacePrefix("registry", service);
+    const keys = await this.stateMachine.listKeys();
+    const revision = this.stateMachine.getRevision();
+    return keys
+      .filter((key) => key.startsWith(prefix))
+      .sort()
+      .flatMap((key) => {
+        const { value } = this.stateMachine.at(key, revision);
+        if (value === null) return [];
+        return [
+          {
+            instance: key.slice(prefix.length),
+            url: this.encryptionService.decrypt(value),
+          },
+        ];
+      });
+  }
+  private async grantInternal(changes: KVOperation[], ttlMs: number) {
     const id = randomUUID();
     const expiresAt = this.deadline(ttlMs);
     const items = changes.map(({ key, value }) => ({
