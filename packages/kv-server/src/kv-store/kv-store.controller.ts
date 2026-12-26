@@ -10,8 +10,32 @@ import {
 import { ApiTags, ApiResponse, ApiOperation, ApiBody } from "@nestjs/swagger";
 import { KVStoreService } from "./kv-store.service";
 
-import { IsString } from "class-validator";
+import { Type } from "class-transformer";
+import {
+  ValidateNested,
+  ValidateIf,
+  IsString,
+  IsIn,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+} from "class-validator";
 
+class Change {
+  @IsIn(["SET", "DELETE"]) type!: "SET" | "DELETE";
+  @IsString() key!: string;
+  @ValidateIf((obj: Change) => obj.type === "SET" || obj.value !== undefined)
+  @IsString()
+  value?: string;
+}
+class TransactionBody {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(256)
+  @ValidateNested({ each: true })
+  @Type(() => Change)
+  changes!: Change[];
+}
 class SetValueBody {
   @IsString()
   value!: string;
@@ -22,6 +46,44 @@ class SetValueBody {
 export class KVStoreController {
   constructor(private readonly kvStoreService: KVStoreService) {}
 
+  @Post("actions/transaction")
+  @ApiOperation({ summary: "Apply distinct changes at a single KV revision" })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["changes"],
+      properties: {
+        changes: {
+          type: "array",
+          minItems: 1,
+          maxItems: 256,
+          items: {
+            type: "object",
+            required: ["key", "type"],
+            properties: {
+              type: { type: "string", enum: ["SET", "DELETE"] },
+              key: { type: "string" },
+              value: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    schema: {
+      type: "object",
+      required: ["applied", "revision"],
+      properties: {
+        applied: { type: "boolean" },
+        revision: { type: "integer" },
+      },
+    },
+  })
+  transaction(@Body() body: TransactionBody) {
+    return this.kvStoreService.transaction(body.changes);
+  }
   @Post(":key")
   @ApiOperation({ summary: "Set a value for a key" })
   @ApiBody({

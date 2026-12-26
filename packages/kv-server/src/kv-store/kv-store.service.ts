@@ -4,7 +4,13 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { QueryBus, EventBus, CommandBus } from "@nestjs/cqrs";
-import { KVStateMachine } from "./kv-state-machine";
+import { RaftService } from "../raft/raft.service";
+import {
+  validChanges,
+  KVStateMachine
+  
+} from "./kv-state-machine";
+import type {KVOperation} from "./kv-state-machine";
 import { EncryptionService } from "../encryption/encryption.service";
 import { SetValueCommand } from "./commands/set-value.command";
 import { GetValueQuery } from "./queries/get-value.query";
@@ -21,8 +27,23 @@ export class KVStoreService {
     private readonly eventBus: EventBus,
     private readonly encryptionService: EncryptionService,
     private readonly stateMachine: KVStateMachine,
+    private readonly raft: RaftService,
   ) {}
 
+  async transaction(changes: KVOperation[]) {
+    if (!validChanges(changes))
+      throw new BadRequestException(
+        "Expected 1 to 256 distinct SET or DELETE operations",
+      );
+    const encrypted = changes.map(({ type, key, value }) =>
+      type === "SET"
+        ? { type, key, value: this.encryptionService.encrypt(value!) }
+        : { type, key },
+    );
+    return this.stateMachine.transact(encrypted, (command) =>
+      this.raft.apply(command),
+    );
+  }
   async setValue(key: string, value: string): Promise<void> {
     const encryptedValue = this.encryptionService.encrypt(value);
     await this.commandBus.execute(new SetValueCommand(key, encryptedValue));

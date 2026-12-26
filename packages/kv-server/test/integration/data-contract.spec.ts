@@ -382,7 +382,7 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   it("distinguishes historical absence, empty values, deletions and future reads", async () => {
     const key = "historical";
     const read = (revision: number | string) =>
-      fetch(`${baseUrl  }/kv/${  key  }/at/${  revision}`);
+      fetch(`${baseUrl}/kv/${key}/at/${revision}`);
     const before = kv.history(key).revision;
     await kv.setValue(key, "");
     await kv.setValue("unrelated", "x");
@@ -407,5 +407,40 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
     expect((await read(before + 5)).status).toBe(409);
     for (const bad of ["bad", -1, "1.2", "100000000000000000000"])
       expect((await read(bad)).status).toBe(400);
+  });
+
+  it("applies distinct transactional changes at one revision and rejects malformed batches", async () => {
+    const submit = (changes: unknown) =>
+      fetch(`${baseUrl  }/kv/actions/transaction`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ changes }),
+      });
+    await kv.setValue("tx-b", "before");
+    const before = kv.history("tx-b").revision;
+    const put = { type: "SET", key: "tx-a", value: "" };
+    for (const group of [
+      [],
+      [put, put],
+      [put, { type: "SET", key: "tx-b" }],
+      [put, { type: "DELETE", key: "tx-b", value: "x" }],
+      [put, null],
+      [put, { type: "SET", key: "bad", value: "a", extra: true }],
+    ]) {
+      expect((await submit(group)).status).toBe(400);
+    }
+    expect(await kv.getValue("tx-a")).toBeNull();
+    expect(await kv.getValue("tx-b")).toBe("before");
+    const result = await submit([put, { type: "DELETE", key: "tx-b" }]);
+    expect(result.status).toBe(201);
+    expect(await result.json()).toEqual({
+      applied: true,
+      revision: before + 1,
+    });
+    expect(kv.at("tx-a", before + 1).value).toBe("");
+    expect(kv.at("tx-b", before + 1).value).toBeNull();
+    expect(kv.at("tx-b", before).value).toBe("before");
+    expect(await kv.getValue("tx-a")).toBe("");
+    expect(await kv.getValue("tx-b")).toBeNull();
   });
 });

@@ -13,6 +13,27 @@ export interface KVOperation {
   value?: string;
 }
 
+interface Transaction {
+  type: "TRANSACTION";
+  id: string;
+  changes: KVOperation[];
+}
+export function validChanges(changes: KVOperation[]) {
+  return (
+    Array.isArray(changes) &&
+    changes.length > 0 &&
+    changes.length <= 256 &&
+    changes.every(
+      (item) =>
+        typeof item?.key === "string" &&
+        item.key.length > 0 &&
+        (item.type === "SET"
+          ? typeof item.value === "string"
+          : item.type === "DELETE" && item.value === undefined),
+    ) &&
+    new Set(changes.map((item) => item.key)).size === changes.length
+  );
+}
 export interface KVSnapshot {
   version: 1 | 2;
   revision?: number;
@@ -90,7 +111,7 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       throw new RangeError("Revision outside applied history");
     const entries = this.history.get(key) ?? [];
     let low = 0;
-      let high = entries.length;
+    let high = entries.length;
     while (low < high) {
       const mid = low + Math.floor((high - low) / 2);
       if (entries[mid]!.revision <= revision) low = mid + 1;
@@ -109,9 +130,29 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       deleted: value === null,
     }));
   }
+  private readonly pending = new Map<string, (ok: boolean) => void>();
+  async transact(
+    changes: KVOperation[],
+    submit: (command: string) => Promise<void>,
+  ) {
+    const id = randomUUID();
+    const receipt: { applied?: boolean; revision?: number } = {};
+    this.pending.set(id, (ok) => {
+      receipt.applied = ok;
+      receipt.revision = this.revision;
+    });
+    try {
+      await submit(JSON.stringify({ type: "TRANSACTION", id, changes }));
+      if (receipt.applied === undefined)
+        throw new Error("Missing transaction outcome");
+      return { applied: receipt.applied, revision: receipt.revision! };
+    } finally {
+      this.pending.delete(id);
+    }
+  }
   private record(key: string, value: string | null) {
     const chain = this.history.get(key) ?? [];
-    chain.push({ revision: ++this.revision, value });
+    chain.push({ revision: this.revision, value });
     this.history.set(key, chain);
   }
 
@@ -128,33 +169,32 @@ export class KVStateMachine implements StateMachine, OnApplicationShutdown {
       throw new Error("Redis health check failed");
   }
 
-  async apply(command: any): Promise<void> {
-    const operation: KVOperation = JSON.parse(command);
-
-    if (
-      typeof operation.key !== "string" ||
-      this.revision === Number.MAX_SAFE_INTEGER
-    )
+  async apply(command: string): Promise<void> {
+    const operation: KVOperation | Transaction = JSON.parse(command);
+    const transaction =
+      operation.type === "TRANSACTION" ? operation : undefined;
+    const changes =
+      operation.type === "TRANSACTION" ? operation.changes : [operation];
+    if (!validChanges(changes) || this.revision === Number.MAX_SAFE_INTEGER)
       throw new Error("Invalid KV mutation");
-    switch (operation.type) {
-      case "SET": {
-        if (!operation.value) {
-          throw new Error("Value is required for SET operation");
-        }
-        const encryptedValue = this.encryptionService.encrypt(operation.value);
-        await this.redis.hset(this.dataKey, operation.key, encryptedValue);
-        this.record(operation.key, encryptedValue);
-        break;
-      }
-
-      case "DELETE":
-        await this.redis.hdel(this.dataKey, operation.key);
-        this.record(operation.key, null);
-        break;
-
-      default:
-        throw new Error(`Unknown operation type: ${operation.type}`);
+    const rows = changes.map((item) => ({
+      key: item.key,
+      value:
+        item.type === "SET"
+          ? this.encryptionService.encrypt(item.value!)
+          : null,
+    }));
+    const write = this.redis.multi();
+    for (const row of rows) {
+      if (row.value === null) write.hdel(this.dataKey, row.key);
+      else write.hset(this.dataKey, row.key, row.value);
     }
+    const replies = await write.exec();
+    if (!replies || replies.some(([err]) => err))
+      throw new Error("Redis rejected KV transaction");
+    this.revision++;
+    for (const { key, value } of rows) this.record(key, value);
+    if (transaction) this.pending.get(transaction.id)?.(true);
   }
 
   async getSnapshotData(): Promise<Buffer> {

@@ -19,3 +19,17 @@ Run `bun run --cwd packages/kv-server test run test/integration/data-contract.sp
 Use `GET /kv/{key}/at/{revision}` to read the last value applied at or before a KV revision. The response includes the requested `revision`, the matching change's `modified` revision and the decrypted `value`. A null modified revision indicates no retained change. A non-null modified revision with a null value indicates deletion. Empty strings remain distinct. Access to this endpoint includes old values after deletion.
 
 The API returns HTTP 400 for invalid revisions and HTTP 409 for a revision beyond the local applied view. Retry on an up-to-date replica. Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify the historical HTTP and SDK contract.
+
+## Atomic transactions
+
+POST `/kv/actions/transaction` to the leader with a JSON body like the following.
+
+```json
+{"changes":[{"type":"SET","key":"a","value":"hello"},{"type":"DELETE","key":"b"}]}
+```
+
+A batch contains 1 to 256 distinct nonempty keys. SET requires a string, including an empty string. DELETE omits the value. Invalid batches return HTTP 400 before proposal. The server encrypts values before appending one Raft command, issues Redis MULTI/EXEC against the node's application hash and assigns one shared revision. A successful response includes `applied: true` and the revision. Each request tracks its own result. A timeout does not guarantee failure.
+
+Keep the Redis hash exclusive to this application. Redis execution errors are surfaced and require reconciliation before continuing. MULTI/EXEC prevents interleaved access but does not roll back arbitrary Redis runtime errors. Ordinary per-key CQRS notifications are separate from transactional updates.
+
+Run `bun run --cwd packages/kv-server test run test/integration/data-contract.spec.ts` to verify malformed inputs, atomic visibility by revision, empty strings, deletes and SDK generation.
