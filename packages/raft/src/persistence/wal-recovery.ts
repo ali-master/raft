@@ -106,12 +106,16 @@ export class WALRecovery<TCommand = unknown> {
     snapshot: WALSnapshot,
     state: RecoveryState<TCommand>,
   ): void {
-    state.lastSnapshot = snapshot;
-
-    // Remove all logs up to and including the snapshot's last included index
-    state.logs = state.logs.filter(
-      (log) => log.index > snapshot.lastIncludedIndex,
+    const boundary = state.logs.find(
+      (log) => log.index === snapshot.lastIncludedIndex,
     );
+    // A conflicting boundary invalidates the entire pre-snapshot suffix.
+    state.logs =
+      snapshot.discardSuffix ||
+      (boundary && boundary.term !== snapshot.lastIncludedTerm)
+        ? []
+        : state.logs.filter((log) => log.index > snapshot.lastIncludedIndex);
+    state.lastSnapshot = snapshot;
 
     // Update state from snapshot
     if (snapshot.stateData) {

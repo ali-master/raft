@@ -10,8 +10,8 @@ import {
   RaftReplicationException,
 } from "../exceptions";
 import type { RaftLogger } from "../services";
-import { WALRecovery,  WALEngine } from "../persistence";
-import type {WALSnapshot, WALOptions, WALMetadata } from "../persistence";
+import { WALRecovery, WALEngine } from "../persistence";
+import type { WALSnapshot, WALOptions, WALMetadata } from "../persistence";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { calculateChecksum } from "../utils";
@@ -551,7 +551,9 @@ export class RaftLog<TCommand = unknown> {
       const walSnapshot: WALSnapshot = {
         lastIncludedIndex,
         lastIncludedTerm,
-        data, // Use the provided snapshot data or empty buffer
+        discardSuffix:
+          this.getEntry(lastIncludedIndex)?.term !== lastIncludedTerm,
+        data,
         ...(filePath && { filePath }), // Store path or identifier in WAL if provided
         ...(stateData && { stateData }), // Include state data if provided
       };

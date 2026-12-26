@@ -240,31 +240,37 @@ describe("Raft specification and durable state", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("does not resurrect a conflicting suffix from WAL after installing a snapshot", async () => {
-    const { node, config } = await createNode();
-    await node.handleAppendEntries({
-      term: 1,
-      leaderId: "old",
-      prevLogIndex: 0,
-      prevLogTerm: 0,
-      entries: [entry(1, 1, 1), entry(2, 1, 2)],
-      leaderCommit: 0,
-    });
-    await node.handleInstallSnapshot({
-      term: 2,
-      leaderId: "new",
-      lastIncludedIndex: 1,
-      lastIncludedTerm: 2,
-      offset: 0,
-      data: Buffer.from("[5]"),
-      done: true,
-    });
-    expect(node.getLog().getLastIndex()).toBe(1);
-    await node.stop();
-    const restored = await createNode(config);
-    expect(restored.node.getLog().getLastIndex()).toBe(1);
-    expect(restored.state.values).toEqual([5]);
-  });
+  it.each([
+    { boundaryTerm: 2, expectedLastIndex: 1 },
+    { boundaryTerm: 1, expectedLastIndex: 2 },
+  ])(
+    "restores the correct WAL suffix after installing a snapshot with term $boundaryTerm",
+    async ({ boundaryTerm, expectedLastIndex }) => {
+      const { node, config } = await createNode();
+      await node.handleAppendEntries({
+        term: 1,
+        leaderId: "old",
+        prevLogIndex: 0,
+        prevLogTerm: 0,
+        entries: [entry(1, 1, 1), entry(2, 1, 2)],
+        leaderCommit: 0,
+      });
+      await node.handleInstallSnapshot({
+        term: 2,
+        leaderId: "new",
+        lastIncludedIndex: 1,
+        lastIncludedTerm: boundaryTerm,
+        offset: 0,
+        data: Buffer.from("[5]"),
+        done: true,
+      });
+      expect(node.getLog().getLastIndex()).toBe(expectedLastIndex);
+      await node.stop();
+      const restored = await createNode(config);
+      expect(restored.node.getLog().getLastIndex()).toBe(expectedLastIndex);
+      expect(restored.state.values).toEqual([5]);
+    },
+  );
 
   it("uses the latest received membership configuration before its commit", async () => {
     const { node } = await createNode();

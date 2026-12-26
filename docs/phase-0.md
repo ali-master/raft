@@ -39,3 +39,9 @@ Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.
 The leader reserves the transition before the first asynchronous append. A second request fails without entering the log. The reservation ends on success or error. A joint configuration still blocks new requests if the transition was interrupted. Inspect the active configuration before retrying.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "serializes concurrent"` to verify one accepted request, one rejection, a single joint record and a successful subsequent request.
+
+## R7 — Snapshot boundaries
+
+A matching index and term permit retention of later entries. A conflicting boundary discards the old suffix. A snapshot record carries the discard decision so recovery still works after the boundary entry has been pruned. Older records fall back to comparing the available boundary term. Later log records replay normally.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts test/persistence/wal-recovery.spec.ts -t "WAL suffix|recover from snapshot"`. Both boundary cases check the last index before and after restart and the restored application data.

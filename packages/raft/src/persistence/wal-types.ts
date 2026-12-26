@@ -17,6 +17,7 @@ export enum WALEntryType {
 export interface WALSnapshot {
   lastIncludedIndex: number;
   lastIncludedTerm: number;
+  discardSuffix?: boolean;
   data: Buffer;
   stateData?: Record<string, unknown>;
   filePath?: string;
