@@ -177,7 +177,9 @@ export class RaftNetwork {
       );
       const { protocolVersions } = this.config;
       const rpcId = protocolVersions?.includes(2) ? randomUUID() : undefined;
-      const envelope = protocolVersions ? { ...headers, protocolVersions, rpcId } : headers;
+      const envelope = protocolVersions
+        ? { ...headers, protocolVersions, rpcId }
+        : headers;
       // Check if target exists
       if (this.config.transport) {
         const controller = new AbortController();

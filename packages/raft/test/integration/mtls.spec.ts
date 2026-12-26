@@ -150,8 +150,19 @@ it("binds client and server identities to distinct node certificates", async () 
 
 it("validates the candidate field for vote messages", async () => {
   const { parseRequest } = await import("../../src/network/wire");
-  expect(()=>parseRequest({
-    type:MessageType.VOTE_REQUEST,from:"a",to:"b",clusterId:"secure",
-    payload:{term:1,leaderId:"a",candidateId:"c",lastLogIndex:0,lastLogTerm:0},
-  })).toThrow("sender");
+  expect(() =>
+    parseRequest({
+      type: MessageType.VOTE_REQUEST,
+      from: "a",
+      to: "b",
+      clusterId: "secure",
+      payload: {
+        term: 1,
+        leaderId: "a",
+        candidateId: "c",
+        lastLogIndex: 0,
+        lastLogTerm: 0,
+      },
+    }),
+  ).toThrow("sender");
 });

@@ -4,15 +4,20 @@ export class AtRestKeys {
   readonly #keys = new Map<string, Buffer>();
   #active: string;
   constructor(active: string, keys: Readonly<Record<string, Buffer>>) {
-    for (const [id, key] of Object.entries(keys)) this.add(id,key);
+    for (const [id, key] of Object.entries(keys)) this.add(id, key);
     if (!this.#keys.has(active))
       throw new Error("Missing active encryption key");
     this.#active = active;
   }
-  private add(id:string,key:Buffer) {
-    if(typeof id!=="string" || !/^[\w-]{1,64}$/.test(id) || !Buffer.isBuffer(key) || key.length!==32)
+  private add(id: string, key: Buffer) {
+    if (
+      typeof id !== "string" ||
+      !/^[\w-]{1,64}$/.test(id) ||
+      !Buffer.isBuffer(key) ||
+      key.length !== 32
+    )
       throw new Error("Expected named 32-byte encryption keys");
-    this.#keys.set(id,Buffer.from(key));
+    this.#keys.set(id, Buffer.from(key));
   }
   #rotating = false;
   startRotation(
@@ -43,7 +48,7 @@ export class AtRestKeys {
             return;
           if (this.#keys.has(id))
             throw new Error("Refusing to reuse a historical key ID");
-          this.add(id,key);
+          this.add(id, key);
           this.#active = id;
         } catch (error) {
           if (!stopped) onError(error);

@@ -9,7 +9,12 @@ import { LockServiceModule } from "../lock-service/lock-service.module";
 import { GameServerModule } from "../game-server/game-server.module";
 
 @Module({
-  imports: [DistributedCacheModule, TaskQueueModule, LockServiceModule, GameServerModule],
+  imports: [
+    DistributedCacheModule,
+    TaskQueueModule,
+    LockServiceModule,
+    GameServerModule,
+  ],
   controllers: [MonitoringController],
   providers: [MonitoringService, MonitoringEventHandler, MonitoringGateway],
   exports: [MonitoringService],

@@ -103,10 +103,16 @@ describe("playground regression paths", () => {
     nodes.push(...members);
     await Promise.all(members.map((node) => node.start()));
     await until(() => {
-      const leader = members.find((node) => node.getState() === RaftState.LEADER);
-      return !!leader && members.every((node) =>
-        node.getLeaderId() === leader.getNodeId() &&
-        node.getCurrentTerm() === leader.getCurrentTerm(),
+      const leader = members.find(
+        (node) => node.getState() === RaftState.LEADER,
+      );
+      return (
+        !!leader &&
+        members.every(
+          (node) =>
+            node.getLeaderId() === leader.getNodeId() &&
+            node.getCurrentTerm() === leader.getCurrentTerm(),
+        )
       );
     });
     return { members, counters, configs };

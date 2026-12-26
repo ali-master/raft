@@ -355,8 +355,11 @@ export class RaftLog<TCommand = unknown> {
 
   private async persistEntry(entry: LogEntry): Promise<void> {
     const key = `${this.config.redis.keyPrefix ?? ""}${this.nodeId}:log:${entry.index}`;
-    const json=JSON.stringify(entry);
-    const encrypted=this.config.persistence.encryption?.seal(Buffer.from(json),key);
+    const json = JSON.stringify(entry);
+    const encrypted = this.config.persistence.encryption?.seal(
+      Buffer.from(json),
+      key,
+    );
     await this.storage.set(key, encrypted ?? json);
   }
 
@@ -386,7 +389,9 @@ export class RaftLog<TCommand = unknown> {
       for (const key of keys) {
         const data = await this.storage.get(key);
         if (data === null) throw new Error(`Missing log entry: ${key}`);
-        const plaintext=this.config.persistence.encryption?.open(data,key).toString("utf8");
+        const plaintext = this.config.persistence.encryption
+          ?.open(data, key)
+          .toString("utf8");
         entries.push(JSON.parse(plaintext ?? data));
       }
 
@@ -420,7 +425,9 @@ export class RaftLog<TCommand = unknown> {
       maxSegmentSize: 10 * 1024 * 1024, // 10MB
       maxWalSize: this.config.persistence.walSizeLimit,
       syncInterval: 0, // Acknowledgements must wait for the local WAL.
-      ...(this.config.persistence.encryption && { encryption:this.config.persistence.encryption }),
+      ...(this.config.persistence.encryption && {
+        encryption: this.config.persistence.encryption,
+      }),
       compressionEnabled: this.config.persistence.walCompression ?? false,
       checksumEnabled: true,
     };

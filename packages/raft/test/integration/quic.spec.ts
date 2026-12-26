@@ -1,12 +1,12 @@
 import { TransformStream } from "node:stream/web";
 import { it, expect } from "vitest";
-import {  QuicTransport, MessageType } from "../../src";
-import type {RaftRequest} from "../../src";
+import { QuicTransport, MessageType } from "../../src";
+import type { RaftRequest } from "../../src";
 class Session extends EventTarget {
   peer!: Session;
   newStream() {
     const a = new TransformStream();
-      const b = new TransformStream();
+    const b = new TransformStream();
     const cancel = () => {
       void b.writable.abort().catch(() => {});
       void a.writable.abort().catch(() => {});
@@ -21,11 +21,11 @@ class Session extends EventTarget {
 }
 it("runs concurrent QUIC streams and detaches stopped peers", async () => {
   const x = new Session();
-    const y = new Session();
+  const y = new Session();
   x.peer = y;
   y.peer = x;
   const a = new QuicTransport("a");
-    const b = new QuicTransport("b");
+  const b = new QuicTransport("b");
   a.attach("b", x);
   b.attach("a", y);
   await a.start(async () => ({ term: 1 }));

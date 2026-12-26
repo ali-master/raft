@@ -14,7 +14,7 @@ export class ApiKeys {
   }
   private file(id: string) {
     if (!/^[a-f0-9]{32}$/.test(id)) throw new Error("Invalid key ID");
-    return join(this.directory, `${id  }.json`);
+    return join(this.directory, `${id}.json`);
   }
   private async read(id: string) {
     const { role, subject, expiresAt, sha256 } = JSON.parse(
@@ -50,7 +50,7 @@ export class ApiKeys {
         "Expected subject, valid role and lifetime in seconds (1–31536000)",
       );
     const id = randomBytes(16).toString("hex");
-    const token = `rk_${  id  }.${  randomBytes(32).toString("base64url")}`;
+    const token = `rk_${id}.${randomBytes(32).toString("base64url")}`;
     const record = {
       id,
       subject,

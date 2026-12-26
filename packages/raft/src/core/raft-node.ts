@@ -74,7 +74,11 @@ function encodeSnapshot(
   return Buffer.concat([Buffer.from(`RAFT1 ${digest} ${header}\n`), data]);
 }
 
-export function verifySnapshot(bytes: Buffer, index: number, term: number): void {
+export function verifySnapshot(
+  bytes: Buffer,
+  index: number,
+  term: number,
+): void {
   if (bytes.subarray(0, 6).toString() !== "RAFT1 ")
     throw new RaftStorageException("Expected a checksummed snapshot");
   decodeSnapshot(bytes, index, term);
@@ -142,14 +146,19 @@ function validMembership(value: unknown): value is ConfigurationChangePayload {
 export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly config: RaftConfiguration;
   private readonly admitted?: Set<string>;
-  private checkAdmission(id:string) {
-    if(this.admitted && !this.admitted.has(id))
+  private checkAdmission(id: string) {
+    if (this.admitted && !this.admitted.has(id))
       throw new RaftValidationException("Node not admitted");
   }
-  private checkMembership(value:unknown) {
-    if(!this.admitted)return;
-    if(!validMembership(value))throw new RaftValidationException("Invalid proposed membership");
-    for(const id of [...value.newPeers,...(value.oldPeers??[]),...(value.learners??[])])
+  private checkMembership(value: unknown) {
+    if (!this.admitted) return;
+    if (!validMembership(value))
+      throw new RaftValidationException("Invalid proposed membership");
+    for (const id of [
+      ...value.newPeers,
+      ...(value.oldPeers ?? []),
+      ...(value.learners ?? []),
+    ])
       this.checkAdmission(id);
   }
   private readonly storage: Redis;
@@ -248,16 +257,23 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     private readonly sharedStorage?: Redis,
   ) {
     super();
-    if (config.protocolVersions !== undefined &&
-        (!Array.isArray(config.protocolVersions) || !config.protocolVersions.length ||
-         config.protocolVersions.length > 2 || config.protocolVersions.some(v => v !== 1 && v !== 2)))
+    if (
+      config.protocolVersions !== undefined &&
+      (!Array.isArray(config.protocolVersions) ||
+        !config.protocolVersions.length ||
+        config.protocolVersions.length > 2 ||
+        config.protocolVersions.some((v) => v !== 1 && v !== 2))
+    )
       throw new RaftValidationException("Invalid protocol versions");
-    if(config.admittedNodes!==undefined) {
-      if(!Array.isArray(config.admittedNodes)||config.admittedNodes.some(id=>typeof id!=="string"||!id.trim()))
+    if (config.admittedNodes !== undefined) {
+      if (
+        !Array.isArray(config.admittedNodes) ||
+        config.admittedNodes.some((id) => typeof id !== "string" || !id.trim())
+      )
         throw new RaftValidationException("Invalid admission policy");
-      this.admitted=new Set(config.admittedNodes);
+      this.admitted = new Set(config.admittedNodes);
       this.checkAdmission(config.nodeId);
-      this.checkMembership({newPeers:config.peers});
+      this.checkMembership({ newPeers: config.peers });
     }
     for (const value of [
       config.network.batchSize,
@@ -2065,7 +2081,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const checkpoint = `${file}.offset`;
     const keys = this.config.persistence.encryption;
     const chunk = () =>
-      keys ? `${keys.seal(data, `chunk:${identity}:${offset}`)  }\n` : data;
+      keys ? `${keys.seal(data, `chunk:${identity}:${offset}`)}\n` : data;
     if (offset === 0) {
       this.incomingSnapshot = undefined;
       if (done) return data;
@@ -2075,9 +2091,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           const resume = keys
             ? keys.open(saved, "checkpoint").toString("utf8")
             : saved;
-          const matches = resume.startsWith(
-            `[${  JSON.stringify(identity)  },`,
-          );
+          const matches = resume.startsWith(`[${JSON.stringify(identity)},`);
           const length = !matches
             ? 0
             : keys
@@ -2131,7 +2145,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     request: InstallSnapshotRequest,
   ): Promise<InstallSnapshotResponse> {
     this.checkAdmission(request.leaderId);
-    if(request.configuration!==undefined)this.checkMembership(request.configuration);
+    if (request.configuration !== undefined)
+      this.checkMembership(request.configuration);
     this.logger.info("Received InstallSnapshot request", {
       nodeId: this.config.nodeId,
       term: this.currentTerm,
@@ -2569,7 +2584,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     const cOld = this.activeConfiguration.newPeers;
     const cNew = Array.from(new Set([...newPeerIds, this.config.nodeId])); // Ensure leader is part of C_new
 
-    this.checkMembership({newPeers:cNew});
+    this.checkMembership({ newPeers: cNew });
     if (!validMembership({ newPeers: cNew })) {
       throw new RaftValidationException("Invalid peer list");
     }
@@ -3064,14 +3079,31 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async dispatchRequest(message: RaftRequest): Promise<RaftReply> {
     this.checkAdmission(message.from);
-    if(this.admitted && message.from !== (message.type===MessageType.VOTE_REQUEST || message.type===MessageType.PRE_VOTE_REQUEST ? message.payload.candidateId : message.payload.leaderId))
+    if (
+      this.admitted &&
+      message.from !==
+        (message.type === MessageType.VOTE_REQUEST ||
+        message.type === MessageType.PRE_VOTE_REQUEST
+          ? message.payload.candidateId
+          : message.payload.leaderId)
+    )
       throw new RaftValidationException("RPC sender mismatch");
-    const version = negotiate(this.config.protocolVersions, message.protocolVersions);
+    const version = negotiate(
+      this.config.protocolVersions,
+      message.protocolVersions,
+    );
     const rpcId = version === 2 ? message.rpcId : undefined;
-    if (version === 2 && (typeof rpcId !== "string" || !rpcId || rpcId.length > 128))
+    if (
+      version === 2 &&
+      (typeof rpcId !== "string" || !rpcId || rpcId.length > 128)
+    )
       throw new RaftValidationException("Missing RPC correlation ID");
-    const result = await traceRpc(this.config, message.from, message.type, message, () =>
-      this.processRequest(message),
+    const result = await traceRpc(
+      this.config,
+      message.from,
+      message.type,
+      message,
+      () => this.processRequest(message),
     );
     return rpcId ? { ...result, protocolVersion: version, rpcId } : result;
   }
@@ -3266,7 +3298,10 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
     request: AppendEntriesRequest,
   ): Promise<AppendEntriesResponse> {
     this.checkAdmission(request.leaderId);
-    if(this.admitted) for(const entry of request.entries) if(entry.commandType===RaftCommandType.CHANGE_CONFIG) this.checkMembership(entry.commandPayload);
+    if (this.admitted)
+      for (const entry of request.entries)
+        if (entry.commandType === RaftCommandType.CHANGE_CONFIG)
+          this.checkMembership(entry.commandPayload);
     this.logger.debug("Handling AppendEntriesRequest", {
       nodeId: this.config.nodeId,
       request: {

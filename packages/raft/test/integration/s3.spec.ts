@@ -49,12 +49,12 @@ it.runIf(process.env.RAFT_TEST_MINIO)(
   "round trips an immutable object using the AWS SDK",
   async () => {
     const client = new S3({
-      endpoint: `http://127.0.0.1:${  Number(process.env.RAFT_TEST_MINIO)}`,
+      endpoint: `http://127.0.0.1:${Number(process.env.RAFT_TEST_MINIO)}`,
       forcePathStyle: true,
       region: "us-east-1",
       credentials: { accessKeyId: "testonly", secretAccessKey: "testonly123" },
     });
-    const Bucket = `test-${  randomBytes(8).toString("hex")}`;
+    const Bucket = `test-${randomBytes(8).toString("hex")}`;
     try {
       await client.createBucket({ Bucket });
       const store = new S3Backup(client, keys);

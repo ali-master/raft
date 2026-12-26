@@ -47,7 +47,7 @@ export class DeduplicatingStateMachine<T> implements StateMachine<
       version: 1,
       sequences: [...this.sequences],
     });
-    return Buffer.concat([Buffer.from(`${header  }\n`), data]);
+    return Buffer.concat([Buffer.from(`${header}\n`), data]);
   }
 
   async applySnapshot(data: Buffer) {

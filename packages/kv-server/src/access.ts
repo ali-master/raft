@@ -99,7 +99,7 @@ export class AccessGuard implements CanActivate {
     const reply = http.getResponse<Response | { raw: Response }>();
     const raw = "raw" in reply ? reply.raw : reply;
     const id = randomUUID();
-    const operation = `${context.getClass().name  }.${  context.getHandler().name}`;
+    const operation = `${context.getClass().name}.${context.getHandler().name}`;
     const write = (event: string, status?: number) => {
       const record = {
         id,
@@ -111,7 +111,7 @@ export class AccessGuard implements CanActivate {
         role: request.principal?.role,
         status,
       };
-      appendFileSync(file, `${JSON.stringify(record)  }\n`, { mode: 0o600 });
+      appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
     };
     const decision = await this.authorize(context).then(
       () => ({ approved: true as const }),

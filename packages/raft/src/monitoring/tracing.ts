@@ -36,7 +36,7 @@ export async function traceRpc<T>(
         )
       : context.active();
     span = tracer.startSpan(
-      `raft.${  method}`,
+      `raft.${method}`,
       {
         kind: incoming ? SpanKind.SERVER : SpanKind.CLIENT,
         attributes: {

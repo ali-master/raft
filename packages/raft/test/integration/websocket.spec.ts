@@ -1,13 +1,13 @@
 import { it, expect } from "vitest";
-import { WebSocketTransport,  MessageType } from "../../src";
-import type {RaftRequest} from "../../src";
+import { WebSocketTransport, MessageType } from "../../src";
+import type { RaftRequest } from "../../src";
 it("serves WebSocket RPC, handles cancellation and restarts", async () => {
   const peers = {
     a: { host: "127.0.0.1", port: 0 },
     b: { host: "127.0.0.1", port: 0 },
   };
   const a = new WebSocketTransport("a", peers);
-    const b = new WebSocketTransport("b", peers);
+  const b = new WebSocketTransport("b", peers);
   const rpc: RaftRequest = {
     type: MessageType.VOTE_REQUEST,
     from: "a",

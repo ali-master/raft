@@ -1,5 +1,5 @@
-import {  Logger } from "@nestjs/common";
-import type {Provider} from "@nestjs/common";
+import { Logger } from "@nestjs/common";
+import type { Provider } from "@nestjs/common";
 import { DiscoveryService } from "@nestjs/core";
 import type { RaftNode, RaftEventType, RaftEvent } from "@usex/raft";
 import type { EventEmitter } from "eventemitter3";

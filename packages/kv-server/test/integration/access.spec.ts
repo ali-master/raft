@@ -204,7 +204,7 @@ it("audits decisions and results without credential, URL or value leakage", asyn
       await app.inject({
         method,
         url: "/kv/hidden",
-        headers: { authorization: `Bearer ${  reader}` },
+        headers: { authorization: `Bearer ${reader}` },
       });
     await vi.waitFor(async () => {
       const contents = await readFile(file, "utf8");
@@ -225,7 +225,7 @@ it("audits decisions and results without credential, URL or value leakage", asyn
     const response = await app.inject({
       method: "GET",
       url: "/kv/x",
-      headers: { authorization: `Bearer ${  reader}` },
+      headers: { authorization: `Bearer ${reader}` },
     });
     expect(response.statusCode).toBe(503);
   } finally {

@@ -11,7 +11,7 @@ export function addEndpoint(
     throw new Error("Invalid discovered endpoint");
   const old = result[id];
   if (old && (old.host !== host || old.port !== port))
-    throw new Error(`Ambiguous peer ${  id}`);
+    throw new Error(`Ambiguous peer ${id}`);
   result[id] = { host, port };
 }
 export function dnsName(name: string) {

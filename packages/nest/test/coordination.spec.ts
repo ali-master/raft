@@ -1,7 +1,7 @@
 import { DiscoveryModule } from "@nestjs/core";
 import { DistributedCronRegistry } from "../src/distributed-cron";
-import {  Keyv } from "keyv";
-import type {KeyvStoreAdapter} from "keyv";
+import { Keyv } from "keyv";
+import type { KeyvStoreAdapter } from "keyv";
 import { Test } from "@nestjs/testing";
 import { vi, it, expect } from "vitest";
 import {
@@ -298,7 +298,7 @@ it("integrates with Keyv including namespace clear, expiry and leadership transf
   };
   try {
     const a = cache(service, "a");
-      const b = cache(service, "b");
+    const b = cache(service, "b");
     await a.set("k", { n: 2 });
     await b.set("k", false);
     expect(await a.get("k")).toEqual({ n: 2 });

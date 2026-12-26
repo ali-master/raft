@@ -1,8 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { RaftTransport, RaftRequest, RaftReceiver } from "../types";
 import { MessageType } from "../constants";
-import {  jsonCodec, encodeRpc } from "./wire";
-import type {WireCodec} from "./wire";
+import { jsonCodec, encodeRpc } from "./wire";
+import type { WireCodec } from "./wire";
 
 export class ThrottledTransport implements RaftTransport {
   private readonly queues = new Map<string, Promise<void>>();

@@ -1,5 +1,5 @@
-import {   createServer } from "node:net";
-import type {Socket, Server} from "node:net";
+import { createServer } from "node:net";
+import type { Socket, Server } from "node:net";
 import { once } from "node:events";
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -7,11 +7,11 @@ import { KVStoreService } from "./kv-store.service";
 
 const limit = 1024 * 1024;
 const end = "\r\n";
-const ok = `+OK${  end}`;
-const error = `-ERR invalid or unsupported command${  end}`;
+const ok = `+OK${end}`;
+const error = `-ERR invalid or unsupported command${end}`;
 function bulk(text: string | null) {
   return text === null
-    ? `$-1${  end}`
+    ? `$-1${end}`
     : ["$", Buffer.byteLength(text), end, text, end].join("");
 }
 export function readFrame(data: Buffer) {
@@ -103,7 +103,7 @@ export class RespServer {
           return;
         }
         const reply = await this.execute(command, args).catch(
-          () => `-ERR operation failed${  end}`,
+          () => `-ERR operation failed${end}`,
         );
         await new Promise<void>((resolve, reject) =>
           socket.write(reply, (err) => (err ? reject(err) : resolve())),
@@ -118,10 +118,10 @@ export class RespServer {
         return "-NOPROTO unsupported protocol version\r\n";
       case "PING":
         if (args.length <= 1)
-          return key === undefined ? `+PONG${  end}` : bulk(key);
+          return key === undefined ? `+PONG${end}` : bulk(key);
         break;
       case "INFO":
-        return bulk(`loading:0${  end}`);
+        return bulk(`loading:0${end}`);
       case "CLIENT":
         if (key?.toUpperCase() === "SETINFO") return ok;
         break;

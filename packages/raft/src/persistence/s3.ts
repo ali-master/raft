@@ -43,11 +43,13 @@ export class S3Backup {
 
   async download(bucket: string, key: string, clusterId: string) {
     const { Body } = await this.client.getObject({ Bucket: bucket, Key: key });
-    if (!Body || !(Symbol.asyncIterator in Body)) throw new Error("Expected streaming backup body");
+    if (!Body || !(Symbol.asyncIterator in Body))
+      throw new Error("Expected streaming backup body");
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of Body as AsyncIterable<unknown>) {
-      if (!(chunk instanceof Uint8Array)) throw new Error("Invalid backup chunk");
+      if (!(chunk instanceof Uint8Array))
+        throw new Error("Invalid backup chunk");
       size += chunk.byteLength;
       if (size > limit) throw new Error("Backup exceeds size limit");
       chunks.push(chunk);

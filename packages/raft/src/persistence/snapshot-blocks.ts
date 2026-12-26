@@ -53,12 +53,12 @@ export async function stageSnapshot(
     const target = join(dir, id);
     parts.push(id);
     try {
-      if (!(await load(target, `block:${  id}`, keys)).equals(block))
+      if (!(await load(target, `block:${id}`, keys)).equals(block))
         throw new Error("Damaged reusable snapshot block");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       const temp = `${target}.${randomUUID()}.tmp`;
-      await writeFile(temp, stored(block, `block:${  id}`, keys));
+      await writeFile(temp, stored(block, `block:${id}`, keys));
       await rename(temp, target);
     }
   }
@@ -91,7 +91,7 @@ export async function readSnapshotFile(
       throw new Error("Invalid snapshot block ID");
     const block = await load(
       join(dirname(file), "snapshot-blocks", id),
-      `block:${  id}`,
+      `block:${id}`,
       keys,
     );
     if (hash(block) !== id) throw new Error("Snapshot block checksum mismatch");

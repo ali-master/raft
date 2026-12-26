@@ -330,7 +330,7 @@ export function compareBenchmarks(a: string, b: string) {
     };
   }
   const left = parse(a);
-    const right = parse(b);
+  const right = parse(b);
   const keys = Object.keys(left.metrics);
   if (
     left.workload !== right.workload ||
@@ -343,7 +343,7 @@ export function compareBenchmarks(a: string, b: string) {
     right: right.label,
     rows: keys.map((key) => {
       const before = left.metrics[key];
-        const after = right.metrics[key];
+      const after = right.metrics[key];
       return {
         key,
         before,

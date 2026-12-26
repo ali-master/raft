@@ -1,5 +1,5 @@
 import { Get, Controller } from "@nestjs/common";
-import { HealthCheckService, HealthCheck  } from "@nestjs/terminus";
+import { HealthCheckService, HealthCheck } from "@nestjs/terminus";
 import type { HealthCheckResult } from "@nestjs/terminus";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { KVStoreHealthIndicator } from "./indicators/kv-store.health";

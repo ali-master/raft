@@ -57,7 +57,8 @@ export class RaftCoordination {
   }
   async acquire(name: string, limit: number, ttl: number) {
     const now = Date.now();
-    if (!Number.isSafeInteger(ttl) || ttl <= 0) throw new RangeError("Invalid permit TTL");
+    if (!Number.isSafeInteger(ttl) || ttl <= 0)
+      throw new RangeError("Invalid permit TTL");
     const expiresAt = now + ttl;
     const token = await this.machine.submit(this.node, {
       op: "acquire",

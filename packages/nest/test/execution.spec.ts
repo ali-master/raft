@@ -1,5 +1,12 @@
 import "reflect-metadata";
-import { RequireQuorum, Replicated, RaftState, RAFT_NODE, LeaderOnly, createRaftTestCluster  } from "../src";
+import {
+  RequireQuorum,
+  Replicated,
+  RaftState,
+  RAFT_NODE,
+  LeaderOnly,
+  createRaftTestCluster,
+} from "../src";
 import { Test } from "@nestjs/testing";
 import {
   SetMetadata,

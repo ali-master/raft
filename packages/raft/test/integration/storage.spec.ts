@@ -1,4 +1,9 @@
-import { SQLiteStorage, RaftNode, MemoryStorage, LevelStorage  } from "../../src";
+import {
+  SQLiteStorage,
+  RaftNode,
+  MemoryStorage,
+  LevelStorage,
+} from "../../src";
 import { Database } from "bun:sqlite";
 import { rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

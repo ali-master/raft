@@ -362,8 +362,11 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
       const compressed = `gz1:${gzipSync(record).toString("base64")}`;
       if (compressed.length < Buffer.byteLength(record)) record = compressed;
     }
-    if(this.options.encryption)
-      record=this.options.encryption.seal(Buffer.from(record),`wal:${this.activeSegment.id}`);
+    if (this.options.encryption)
+      record = this.options.encryption.seal(
+        Buffer.from(record),
+        `wal:${this.activeSegment.id}`,
+      );
     const data = `${record}\n`;
 
     const file = await fs.open(segmentPath, "a");
@@ -413,7 +416,10 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     const entries: WALEntry[] = [];
     for (const stored of content.split("\n")) {
       if (!stored) continue;
-      const line=this.options.encryption?.open(stored,`wal:${segment.id}`).toString("utf8") ?? stored;
+      const line =
+        this.options.encryption
+          ?.open(stored, `wal:${segment.id}`)
+          .toString("utf8") ?? stored;
       const json = line.startsWith("gz1:")
         ? gunzipSync(Buffer.from(line.slice(4), "base64"), {
             maxOutputLength: maxCompressedRecordBytes,

@@ -66,7 +66,11 @@ export { AtRestKeys } from "./persistence/at-rest";
 
 export { LevelStorage } from "./persistence/level-storage";
 export { MemoryStorage } from "./persistence/memory-storage";
-export { inspectArchive, recoverAt, recoverDisaster } from "./persistence/recovery-archive";
+export {
+  inspectArchive,
+  recoverAt,
+  recoverDisaster,
+} from "./persistence/recovery-archive";
 export { S3Backup } from "./persistence/s3";
 export { SQLiteStorage } from "./persistence/sqlite-storage";
 export { RaftEngine } from "./raft-engine";

@@ -1,6 +1,6 @@
 import { vi, it, expect } from "vitest";
-import { ThrottledTransport,  MessageType } from "../../src";
-import type {RaftRequest} from "../../src";
+import { ThrottledTransport, MessageType } from "../../src";
+import type { RaftRequest } from "../../src";
 it("paces per peer while heartbeats bypass pending and cancelled transfers", async () => {
   const request = vi.fn(async () => ({ term: 1 }));
   const inner = { request, async start() {}, async stop() {} };

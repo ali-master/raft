@@ -1,11 +1,20 @@
-import { writeFile, rm, readFile, readdir, mkdtemp, appendFile  } from "node:fs/promises";
-import { recoverAt,
+import {
+  writeFile,
+  rm,
+  readFile,
+  readdir,
+  mkdtemp,
+  appendFile,
+} from "node:fs/promises";
+import {
+  recoverAt,
   RaftNode,
   RaftEventType,
   RaftCommandType,
   inspectArchive,
-  AtRestKeys } from "../../src";
-import { randomBytes,createHash } from "node:crypto";
+  AtRestKeys,
+} from "../../src";
+import { randomBytes, createHash } from "node:crypto";
 import { vi, it, expect, describe, afterEach } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,7 +64,10 @@ describe("Raft specification and durable state", () => {
     );
   });
 
-  async function createNode(config?: RaftConfiguration, encryption?:AtRestKeys) {
+  async function createNode(
+    config?: RaftConfiguration,
+    encryption?: AtRestKeys,
+  ) {
     if (!config) {
       const dir = await mkdtemp(join(tmpdir(), "raft-spec-"));
       directories.push(dir);
@@ -71,7 +83,7 @@ describe("Raft specification and durable state", () => {
         ...config.persistence,
         dataDir: dir,
         snapshotInterval: 60000,
-        ...(encryption && {encryption,snapshotBlockBytes:3}),
+        ...(encryption && { encryption, snapshotBlockBytes: 3 }),
       };
     }
     const state = new State();

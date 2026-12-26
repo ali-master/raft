@@ -201,7 +201,7 @@ export class ClusterManager {
       };
     };
     if (this.dashboard?.controls && raftConfig.persistence.walEnabled) {
-      const {walEngine} = node.getLog() as unknown as {
+      const { walEngine } = node.getLog() as unknown as {
         walEngine: Parameters<PlaygroundFaults["wrapWal"]>[0];
       };
       this.faults.wrapWal(walEngine);

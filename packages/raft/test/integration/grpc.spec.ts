@@ -1,13 +1,13 @@
 import { it, expect } from "vitest";
-import {  MessageType, GrpcTransport } from "../../src";
-import type {RaftRequest} from "../../src";
+import { MessageType, GrpcTransport } from "../../src";
+import type { RaftRequest } from "../../src";
 it("serves Grpc RPC, handles cancellation and restarts", async () => {
   const peers = {
     a: { host: "127.0.0.1", port: 0 },
     b: { host: "127.0.0.1", port: 0 },
   };
   const a = new GrpcTransport("a", peers);
-    const b = new GrpcTransport("b", peers);
+  const b = new GrpcTransport("b", peers);
   const rpc: RaftRequest = {
     type: MessageType.VOTE_REQUEST,
     from: "a",

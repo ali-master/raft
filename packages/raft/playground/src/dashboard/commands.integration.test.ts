@@ -306,7 +306,9 @@ test("full WAL leaves the live leader log unchanged and clearing allows writes",
     expect(response.status).toBe(409);
     expect(await response.text()).toContain("ENOSPC");
     expect(log.getLastIndex()).toBe(before);
-  } finally { manager.faults.clear(); }
+  } finally {
+    manager.faults.clear();
+  }
   expect((await post({ action: "write" })).status).toBe(200);
 });
 
@@ -315,54 +317,78 @@ test("corruption drill detects damage and preserves the leader snapshot", async 
   await leader.createSnapshot();
   const original = await leader.readSnapshot();
   expect(original).toBeTruthy();
-  const result=await post({ action:"corrupt" });
+  const result = await post({ action: "corrupt" });
   expect(await result.text()).toContain('"ok":true');
-  expect(dashboard.journal.history.some(event=>event.type==="corruption_detected")).toBe(true);
+  expect(
+    dashboard.journal.history.some(
+      (event) => event.type === "corruption_detected",
+    ),
+  ).toBe(true);
   expect(await leader.readSnapshot()).toEqual(original);
 });
 
-test("Redis outage blocks proposals and clears without restarting Redis",async()=>{
-  expect((await post({action:"redis"})).status).toBe(200);
+test("Redis outage blocks proposals and clears without restarting Redis", async () => {
+  expect((await post({ action: "redis" })).status).toBe(200);
   try {
-    const response=await post({action:"write"});
+    const response = await post({ action: "write" });
     expect(response.status).toBe(409);
     expect(await response.text()).toContain("Simulated Redis outage");
-  } finally { manager.faults.clear(); }
-  expect((await post({action:"write"})).status).toBe(200);
-},15000);
+  } finally {
+    manager.faults.clear();
+  }
+  expect((await post({ action: "write" })).status).toBe(200);
+}, 15000);
 
-test("restart during replication replaces the follower and catches up",async()=>{
+test("restart during replication replaces the follower and catches up", async () => {
   const follower = manager.getFollowers()[0]!;
-  const response=await post({action:"restart"});
+  const response = await post({ action: "restart" });
   expect(await response.text()).toContain('"ok":true');
-  const current=manager.getNode(follower.nodeId)!.node;
+  const current = manager.getNode(follower.nodeId)!.node;
   expect(current).not.toBe(follower.node);
-  await eventually(()=>current.getLastApplied()===manager.getLeader()!.node.getCommitIndex());
-},25000);
+  await eventually(
+    () =>
+      current.getLastApplied() === manager.getLeader()!.node.getCommitIndex(),
+  );
+}, 25000);
 
-test("rolling restart replaces every node and permits subsequent proposals", async()=>{
-  const nodes=manager.getAllNodes();
-  const response=await post({action:"rolling"});
+test("rolling restart replaces every node and permits subsequent proposals", async () => {
+  const nodes = manager.getAllNodes();
+  const response = await post({ action: "rolling" });
   expect(await response.text()).toContain('"ok":true');
-  for(const info of nodes) expect(manager.getNode(info.nodeId)!.node).not.toBe(info.node);
-  expect((await post({action:"write"})).status).toBe(200);
-},45000);
+  for (const info of nodes)
+    expect(manager.getNode(info.nodeId)!.node).not.toBe(info.node);
+  expect((await post({ action: "write" })).status).toBe(200);
+}, 45000);
 
-test("snapshot explorer exposes verified metadata without returning state",async()=>{
-  const leader=manager.getLeader()!;
+test("snapshot explorer exposes verified metadata without returning state", async () => {
+  const leader = manager.getLeader()!;
   await leader.node.createSnapshot();
-  const response=await fetch(`${dashboard.url}/api/snapshots`);
-  const rows=await response.json() as {nodeId:string;status:string}[];
-  const result=rows.find(row=>row.nodeId===leader.nodeId)!;
+  const response = await fetch(`${dashboard.url}/api/snapshots`);
+  const rows = (await response.json()) as { nodeId: string; status: string }[];
+  const result = rows.find((row) => row.nodeId === leader.nodeId)!;
   expect(result.status).toBe("Verified");
-  expect(Object.keys(result).sort()).toEqual(["index","nodeId","size","status","term"]);
+  expect(Object.keys(result).sort()).toEqual([
+    "index",
+    "nodeId",
+    "size",
+    "status",
+    "term",
+  ]);
 });
 
-test("WAL inspector checks every node and excludes command data",async()=>{
-  const results=await (await fetch(`${dashboard.url}/api/wal`)).json() as {status:string;report:{tail:unknown[]}}[];
+test("WAL inspector checks every node and excludes command data", async () => {
+  const results = (await (await fetch(`${dashboard.url}/api/wal`)).json()) as {
+    status: string;
+    report: { tail: unknown[] };
+  }[];
   expect(results).toHaveLength(3);
-  for(const row of results){
+  for (const row of results) {
     expect(row.status).toBe("Verified");
-    expect(Object.keys(row.report.tail.at(-1) as object).sort()).toEqual(["index","sequence","term","type"]);
+    expect(Object.keys(row.report.tail.at(-1) as object).sort()).toEqual([
+      "index",
+      "sequence",
+      "term",
+      "type",
+    ]);
   }
 });

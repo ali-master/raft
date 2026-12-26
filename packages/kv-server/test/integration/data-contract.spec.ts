@@ -988,15 +988,15 @@ await kvStoreControllerSetValue({ baseUrl: process.argv[2], path: { key: "sdk-wr
   });
 
   it("streams the current configuration then only the selected environment", async () => {
-    const route = `${baseUrl  }/configuration/live-test`;
+    const route = `${baseUrl}/configuration/live-test`;
     const publish = async (env: string, n: number) =>
-      fetch(`${route  }?environment=${  env}`, {
+      fetch(`${route}?environment=${env}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ settings: { n } }),
       });
     await publish("prod", 11);
-    const stream = await fetch(`${route  }/watch?environment=prod`, {
+    const stream = await fetch(`${route}/watch?environment=prod`, {
       signal: AbortSignal.timeout(4500),
     });
     expect(stream.headers.get("content-type")).toContain("text/event-stream");

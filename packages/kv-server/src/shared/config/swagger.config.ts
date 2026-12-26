@@ -13,7 +13,9 @@ export class SwaggerConfigFactory {
       .build();
   }
 
-  static createSwaggerOptions(): NonNullable<SwaggerCustomOptions["swaggerOptions"]> {
+  static createSwaggerOptions(): NonNullable<
+    SwaggerCustomOptions["swaggerOptions"]
+  > {
     return {
       filter: true,
       tryItOutEnabled: true,

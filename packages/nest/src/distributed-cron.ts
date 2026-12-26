@@ -1,8 +1,8 @@
 import { SetMetadata, Logger, Injectable, Inject } from "@nestjs/common";
 import { MetadataScanner, DiscoveryService } from "@nestjs/core";
 import { CronJob } from "cron";
-import { RaftState  } from "@usex/raft";
-import type {RaftNode} from "@usex/raft";
+import { RaftState } from "@usex/raft";
+import type { RaftNode } from "@usex/raft";
 import { RaftCoordination } from "./services";
 import { RAFT_NODE } from "./constants";
 
@@ -55,7 +55,7 @@ export class DistributedCronRegistry {
         if (!schedule) continue;
         const { name, expression, timeZone } = schedule;
         if (this.jobs.has(name))
-          throw new Error(`Duplicate distributed job ${  name}`);
+          throw new Error(`Duplicate distributed job ${name}`);
         let slot: number;
         const job: CronJob = CronJob.from({
           cronTime: expression,

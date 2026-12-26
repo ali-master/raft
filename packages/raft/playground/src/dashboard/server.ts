@@ -65,7 +65,7 @@ export class PlaygroundDashboard {
       ports.some((p) => !/^[1-9]\d{0,4}$/.test(p) || Number(p) > 65535)
     )
       throw new Error("Invalid RAFT_DASHBOARD_PEERS");
-    this.peers = [...new Set(ports)].map((p) => `http://127.0.0.1:${  p}`);
+    this.peers = [...new Set(ports)].map((p) => `http://127.0.0.1:${p}`);
     const bundle = await build({
       entrypoints: [new URL("./public/index.html", import.meta.url).pathname],
       target: "browser",
@@ -396,7 +396,7 @@ export class PlaygroundDashboard {
         await Promise.all(
           urls.map(async (url) => {
             try {
-              const response = await fetch(`${url  }/api/overview`, {
+              const response = await fetch(`${url}/api/overview`, {
                 redirect: "error",
                 signal: AbortSignal.timeout(1500),
               });

@@ -347,10 +347,7 @@ export class CoordinationStateMachine implements StateMachine {
     work: () => unknown,
   ): Promise<boolean> {
     const term = node.getCurrentTerm();
-    if (
-      (await this.submit(node, { op: "claim", name, slot })) ===
-      null
-    )
+    if ((await this.submit(node, { op: "claim", name, slot })) === null)
       return false;
     await node.readIndex();
     if (node.getCurrentTerm() !== term) return false;
