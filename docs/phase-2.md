@@ -191,3 +191,11 @@ Use `const endpoints = await discoverSrv("_raft._tcp.example.org")` at startup. 
 Validate that the expected local and remote IDs exist before constructing the transport. Set `config.peers` from the agreed membership. An empty answer or conflicting addresses for one ID rejects the lookup. Refresh explicitly and keep the last valid map on lookup failures. Changing voters still requires a committed configuration change. Use trusted DNS and authenticated transport.
 
 Run `bun run --cwd packages/raft test run test/integration/srv.spec.ts` with deterministic resolver fixtures.
+
+## Kubernetes discovery
+
+Call `await discoverKubernetes({ namespace: "apps", service: "raft", portName: "rpc" })` for headless service SRV records. Use unique pod hostnames and a named TCP port. Override `clusterDomain` when the suffix differs from `cluster.local`. Avoid a bootstrap dependency on quorum readiness for the initial DNS records.
+
+Alternatively supply `client` with the object-style `DiscoveryV1Api.listNamespacedEndpointSlice` method and permission to list EndpointSlices in that namespace. The adapter follows continuation tokens, selects the requested service, named TCP port and address family (`family: 4` by default, or 6). It ignores terminating and explicitly unready endpoints. Pod hostname or the referenced Pod name provides a stable ID. A lookup returns one endpoint map. Apply the same membership and refresh policy as DNS discovery.
+
+Run `bun run --cwd packages/raft test run test/integration/kubernetes.spec.ts` for headless DNS and paginated API fixtures. Validate service naming, RBAC and readiness separately on the deployment.
