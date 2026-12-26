@@ -131,7 +131,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   // Cluster Configuration State
   private committedConfiguration: ConfigurationChangePayload;
-  private pendingConfiguration?: ConfigurationChangePayload;
+  private pendingConfiguration: ConfigurationChangePayload | undefined;
 
   private get activeConfiguration(): ConfigurationChangePayload {
     return this.pendingConfiguration ?? this.committedConfiguration;
@@ -167,8 +167,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
   private readonly replications = new Map<string, Promise<void>>();
   private stateMachineTask: Promise<void> = Promise.resolve();
   private changingMembership = false;
-  private leaderBarrier?: number;
-  private incomingSnapshot?: { identity: string; offset: number };
+  private leaderBarrier: number | undefined;
+  private incomingSnapshot: { identity: string; offset: number } | undefined;
   private snapshotTask: Promise<void> | undefined;
 
   constructor(config: RaftConfiguration, stateMachine: StateMachine<TCommand>) {
@@ -1503,7 +1503,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         lastIncludedIndex,
         lastIncludedTerm,
         offset: 0,
-        configuration,
+        ...(configuration ? { configuration } : {}),
         data: snapshotData,
         done: true,
       };

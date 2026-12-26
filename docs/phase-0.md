@@ -193,3 +193,9 @@ Run `bun run --cwd packages/raft test run test/persistence/wal-recovery.spec.ts 
 After the leader applies its current-term no-op, heartbeat completion checks for an applied joint configuration without a pending final entry. The leader uses the same finalization routine as a client-initiated change. A reservation prevents concurrent finalizers. A leader outside the target set steps down after finalization.
 
 Run `bun run --cwd packages/raft test run membership test/integration/spec-compliance.spec.ts`. Restart tests cover committed and uncommitted joint entries in a single-voter fixture, asserting a no-op followed by exactly one final configuration. The membership suite covers live multi-node changes.
+
+## Workspace TypeScript compatibility
+
+The core also compiles through the dashboard's stricter TypeScript configuration. Resettable state uses explicit undefined unions. The WAL searches backward for the latest snapshot without requiring Array.findLast.
+
+Run `bun run test:types`, `bun run lint` and `bun run --cwd packages/raft test run test/persistence/wal-engine.spec.ts`.

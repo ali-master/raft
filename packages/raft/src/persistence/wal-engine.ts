@@ -155,9 +155,14 @@ export class WALEngine<TCommand = unknown> extends EventEmitter {
     await this.sync();
     if ((await this.getTotalSize()) < this.options.maxWalSize) return;
 
-    const marker = this.inMemoryEntries.findLast(
-      (entry) => entry.type === WALEntryType.SNAPSHOT,
-    );
+    let marker: WALEntry | undefined;
+    for (let i = this.inMemoryEntries.length - 1; i >= 0; i--) {
+      const entry = this.inMemoryEntries[i];
+      if (entry?.type === WALEntryType.SNAPSHOT) {
+        marker = entry;
+        break;
+      }
+    }
     if (!marker) return;
     const snapshot = marker.data as WALSnapshot;
     if (snapshot.filePath) await fs.access(snapshot.filePath);
