@@ -146,9 +146,9 @@ describe("Raft specification and durable state", () => {
     const { node, state, config } = await createNode();
     config.snapshotThreshold = 1;
     await node.forceElection();
-    const snapshot = vi.spyOn(state, "getSnapshotData").mockRejectedValue(
-      new Error("snapshot unavailable"),
-    );
+    const snapshot = vi
+      .spyOn(state, "getSnapshotData")
+      .mockRejectedValue(new Error("snapshot unavailable"));
     await expect(node.appendLog(9)).resolves.toBe(true);
     expect(snapshot).toHaveBeenCalled();
     expect(state.values).toEqual([9]);
@@ -194,6 +194,23 @@ describe("Raft specification and durable state", () => {
     expect((await stale).success).toBe(false);
     expect(node.getLog().getEntry(1)?.commandPayload).toBe(3);
     expect(state.values).toEqual([3]);
+  });
+
+  it("rejects a conflicting overwrite of the committed prefix even in a higher term", async () => {
+    const { node, state } = await createNode();
+    const append = (term: number) =>
+      node.handleAppendEntries({
+        term,
+        leaderId: "leader",
+        prevLogIndex: 0,
+        prevLogTerm: 0,
+        entries: [entry(1, term, term)],
+        leaderCommit: 1,
+      });
+    expect((await append(2)).success).toBe(true);
+    expect((await append(3)).success).toBe(false);
+    expect(node.getLog().getEntry(1)?.term).toBe(2);
+    expect(state.values).toEqual([2]);
   });
 
   it("serializes concurrent membership changes before appending joint configurations", async () => {

@@ -2374,8 +2374,33 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         );
         await this.becomeFollower(request.term);
       }
-      // Reset election timer as we heard from the leader
-      this.startElectionTimer();
+    }
+
+    const task = this.stateMachineTask.then(() =>
+      this.appendFromLeader(request),
+    );
+    this.stateMachineTask = task.then(
+      () => {},
+      () => {},
+    );
+    return task;
+  }
+
+  private async appendFromLeader(
+    request: AppendEntriesRequest,
+  ): Promise<AppendEntriesResponse> {
+    const reject = () => ({
+      term: this.currentTerm,
+      success: false,
+      lastLogIndex: this.log.getLastIndex(),
+    });
+    const stale = () =>
+      request.term !== this.currentTerm || this.state !== RaftState.FOLLOWER;
+    if (stale()) return reject();
+    this.startElectionTimer();
+    for (const entry of request.entries) {
+      if (entry.index > this.commitIndex) break;
+      if (this.log.getEntry(entry.index)?.term !== entry.term) return reject();
     }
 
     // Check if log contains an entry at prevLogIndex with prevLogTerm
@@ -2409,6 +2434,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         request.prevLogIndex,
         request.prevLogTerm,
       );
+      if (stale()) return reject();
       this.logger.info("Appended new entries to log", {
         count: request.entries.length,
         lastIndex: this.log.getLastIndex(),
@@ -2426,7 +2452,8 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         newCommitIndex,
       });
       this.commitIndex = newCommitIndex;
-      await this.applyCommittedEntries();
+      await this.applyEntries();
+      if (stale()) return reject();
     }
 
     return {

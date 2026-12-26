@@ -27,3 +27,9 @@ Run `bun run --cwd packages/raft test run test/core/raft-log.spec.ts test/integr
 Await `createSnapshot()` to observe errors from the state machine, filesystem or log. A failed operation can be retried. The node records the new snapshot as current after WAL registration and log truncation. Automatic snapshots run after commitment, so their errors are logged and do not change the result of the write. Monitor snapshot failures and free disk space before retrying.
 
 Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "reports snapshot|automatic snapshotting"` to check manual failure, retry and automatic failure after commit.
+
+## R5 — Follower replication ordering
+
+AppendEntries may wait during a term transition. Followers serialize the log update with snapshot installation and state-machine application, check the term and role after asynchronous work and refuse to replace a committed entry from a different term. A failed response reports the current term. A sender observing a newer term must step down.
+
+Run `bun run --cwd packages/raft test run test/integration/spec-compliance.spec.ts -t "old AppendEntries|committed prefix"`. One request pauses during discovery while a newer term commits. A second test attempts to replace committed history with a higher-term entry.
