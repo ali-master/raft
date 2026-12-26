@@ -93,3 +93,9 @@ Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/snap
 The leader attaches one SHA-256 digest of the snapshot boundary, voter and learner configuration, and original binary payload to every piece. The receiver binds that digest to the transfer and verifies the assembled bytes before updating application or log state. This check is separate from the on-disk RAFT1 integrity check. Legacy requests without a checksum remain compatible. A checksum detects accidental damage and does not authenticate peers.
 
 Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/integration/spec-compliance.spec.ts -t "TCP|checksum|chunk"`. A bad digest must leave the application, first log index and commit index unchanged. Valid multi-piece transfers retain their exact content.
+
+## Resuming snapshots
+
+For checksummed transfers the follower records its byte count and identity in install.part.offset alongside install.part. On reconnect the leader sends the initial chunk again. When the saved length, leader, term, boundary, configuration and checksum match, the receiver returns the existing position. The sender skips acknowledged interior chunks. The receiver verifies the full content before installation. If the checkpoint is missing or inconsistent the next initial request starts fresh. This mechanism supersedes the phase-zero restart restriction for checksummed transfers. Legacy transfers restart at zero.
+
+Run `bun run --cwd packages/raft test run test/integration/tcp.spec.ts test/integration/spec-compliance.spec.ts -t "snapshot transfer|TCP|chunks"`. One case restarts the receiving node after two pieces. Another drops the second acknowledgement on a real TCP connection. The observed offsets are 0, 32768, 0 and 65536.

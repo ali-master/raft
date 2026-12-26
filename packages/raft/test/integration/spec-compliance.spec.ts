@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { vi, it, expect, describe, afterEach } from "vitest";
 import { rm, mkdtemp, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -506,6 +507,43 @@ describe("Raft specification and durable state", () => {
     expect(state.values).toEqual([]);
     expect(node.getCommitIndex()).toBe(0);
     expect(node.getLog().getFirstIndex()).toBe(1);
+  });
+
+  it("resumes a verified snapshot transfer after receiver restart", async () => {
+    const { node, config } = await createNode();
+    const checksum = createHash("sha256")
+      .update(JSON.stringify([3, 1, null]))
+      .update("[2,4,8]")
+      .digest("hex");
+    const first = {
+      term: 2,
+      leaderId: "leader",
+      lastIncludedIndex: 3,
+      lastIncludedTerm: 1,
+      offset: 0,
+      data: Buffer.from("[2,"),
+      done: false,
+      checksum,
+    };
+    await node.handleInstallSnapshot(first);
+    await node.handleInstallSnapshot({
+      ...first,
+      offset: 3,
+      data: Buffer.from("4,"),
+    });
+    await node.stop();
+    const restored = await createNode(config);
+    expect((await restored.node.handleInstallSnapshot(first)).nextOffset).toBe(
+      5,
+    );
+    expect(restored.state.values).toEqual([]);
+    await restored.node.handleInstallSnapshot({
+      ...first,
+      offset: 5,
+      data: Buffer.from("8]"),
+      done: true,
+    });
+    expect(restored.state.values).toEqual([2, 4, 8]);
   });
 
   it("assembles ordered snapshot chunks only for one boundary and leader", async () => {

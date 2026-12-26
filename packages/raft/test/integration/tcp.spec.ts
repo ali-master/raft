@@ -64,7 +64,18 @@ it("runs a three-node TCP cluster using per-node SQLite and no Redis connections
     await nodes[2]!.stop();
     await leader.appendLog("x".repeat(90000));
     await leader.createSnapshot();
-    const receive = vi.spyOn(nodes[2]!, "handleInstallSnapshot");
+    const install = nodes[2]!.handleInstallSnapshot.bind(nodes[2]!);
+    let dropped = false;
+    const receive = vi
+      .spyOn(nodes[2]!, "handleInstallSnapshot")
+      .mockImplementation(async (request) => {
+        const reply = await install(request);
+        if (!dropped && request.offset === 32768) {
+          dropped = true;
+          throw new Error("Simulated lost acknowledgement");
+        }
+        return reply;
+      });
     await nodes[2]!.start();
     await vi.waitFor(() => expect(values[2]?.length).toBe(90004), {
       timeout: 5000,
@@ -74,10 +85,13 @@ it("runs a three-node TCP cluster using per-node SQLite and no Redis connections
     ).toEqual([
       [0, 32768, false],
       [32768, 32768, false],
+      [0, 32768, false],
       [65536, 24472, true],
     ]);
     expect(await leader.read(() => values[0])).toBe(values[2]);
-    expect(nodes.every((n) => n.storage.status === "wait")).toBe(true);
+    expect(
+      nodes.every((n) => Reflect.get(n, "storage").status === "wait"),
+    ).toBe(true);
   } finally {
     await Promise.all(nodes.map((n) => n.stop()));
     dbs.forEach((db) => db.close());

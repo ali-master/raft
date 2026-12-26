@@ -1874,6 +1874,15 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
           return;
         offset += data.length;
         if (
+          !done &&
+          request.offset === 0 &&
+          response.nextOffset !== undefined &&
+          Number.isSafeInteger(response.nextOffset) &&
+          response.nextOffset > offset &&
+          response.nextOffset < snapshotData.length
+        )
+          offset = response.nextOffset;
+        if (
           (!done || response.nextOffset !== undefined) &&
           response.nextOffset !== offset
         )
@@ -1915,7 +1924,7 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
 
   private async receiveSnapshotChunk(
     request: InstallSnapshotRequest,
-  ): Promise<Buffer | undefined> {
+  ): Promise<Buffer | number> {
     const {
       term,
       leaderId,
@@ -1949,9 +1958,26 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       configuration,
       request.checksum,
     ]);
+    const checkpoint = `${file  }.offset`;
     if (offset === 0) {
       this.incomingSnapshot = undefined;
       if (done) return data;
+      if (request.checksum) {
+        try {
+          const length = (await fs.stat(file)).size;
+          if (
+            length >= data.length &&
+            (await fs.readFile(checkpoint, "utf8")) ===
+              JSON.stringify([identity, length])
+          ) {
+            this.incomingSnapshot = { identity, offset: length };
+            return length;
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      }
+      await fs.rm(checkpoint, { force: true });
       await fs.writeFile(file, data);
     } else {
       if (
@@ -1965,10 +1991,14 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
       await fs.appendFile(file, data);
     }
     if (!done) {
-      this.incomingSnapshot = { identity, offset: offset + data.length };
-      return;
+      const next = offset + data.length;
+      if (request.checksum)
+        await fs.writeFile(checkpoint, JSON.stringify([identity, next]));
+      this.incomingSnapshot = { identity, offset: next };
+      return next;
     }
     const result = await fs.readFile(file);
+    await fs.rm(checkpoint, { force: true });
     await fs.unlink(file);
     if (result.length !== offset + data.length)
       throw new RaftStorageException("Incomplete snapshot");
@@ -2031,7 +2061,9 @@ export class RaftNode<TCommand = unknown> extends EventEmitter {
         nextOffset: request.offset + request.data.length,
       };
     const snapshotData = await this.receiveSnapshotChunk(request);
-    if (snapshotData && request.term === this.currentTerm) {
+    if (typeof snapshotData === "number")
+      return { term: this.currentTerm, nextOffset: snapshotData };
+    if (request.term === this.currentTerm) {
       if (
         request.checksum !== undefined &&
         request.checksum !==
