@@ -4,7 +4,22 @@ import type { StateMachine, RaftNode } from "@usex/raft";
 import { RAFT_NODE, RAFT_MODULE_OPTIONS } from "../constants";
 import type { RaftModuleOptions } from "../interfaces";
 
+interface Pool {
+  limit: number;
+  holders: { token: number; expiresAt: number }[];
+}
+function positive(value: number) {
+  return Number.isSafeInteger(value) && value > 0;
+}
 type Operation =
+  | {
+      op: "acquire";
+      name: string;
+      limit: number;
+      now: number;
+      expiresAt: number;
+    }
+  | { op: "release"; name: string; token: number }
   | { op: "increment"; name: string; delta: number }
   | { op: "nextId"; name: "global" };
 type Result = number | null;
@@ -22,6 +37,7 @@ function internal(command: unknown): command is Command {
 }
 
 export class CoordinationStateMachine implements StateMachine {
+  private pools = new Map<string, Pool>();
   private sequence = 0;
   private counters = new Map<string, number>();
   private readonly pending = new Map<string, (result: Result) => void>();
@@ -43,6 +59,19 @@ export class CoordinationStateMachine implements StateMachine {
     )
       throw new TypeError("Invalid coordination command");
     switch (op.op) {
+      case "acquire":
+        if (
+          positive(op.limit) &&
+          Number.isSafeInteger(op.now) &&
+          op.now >= 0 &&
+          positive(op.expiresAt) &&
+          op.expiresAt > op.now
+        )
+          return;
+        break;
+      case "release":
+        if (positive(op.token)) return;
+        break;
       case "nextId":
         if (op.name === "global") return;
         break;
@@ -70,6 +99,32 @@ export class CoordinationStateMachine implements StateMachine {
   private execute(operation: Operation): Result {
     const { name } = operation;
     switch (operation.op) {
+      case "acquire": {
+        const { limit, now, expiresAt } = operation;
+        const pool = this.pools.get(name);
+        const holders = pool?.holders.filter((h) => h.expiresAt > now) ?? [];
+        if (
+          (holders.length && pool?.limit !== limit) ||
+          holders.length >= limit ||
+          this.sequence === Number.MAX_SAFE_INTEGER
+        )
+          return null;
+        const token = ++this.sequence;
+        holders.push({ token, expiresAt });
+        this.pools.set(name, { limit, holders });
+        return token;
+      }
+      case "release": {
+        const pool = this.pools.get(name);
+        if (!pool) return null;
+        const index = pool.holders.findIndex(
+          (h) => h.token === operation.token,
+        );
+        if (index < 0) return null;
+        pool.holders.splice(index, 1);
+        if (!pool.holders.length) this.pools.delete(name);
+        return operation.token;
+      }
       case "nextId":
         return this.sequence === Number.MAX_SAFE_INTEGER
           ? null
@@ -103,6 +158,7 @@ export class CoordinationStateMachine implements StateMachine {
       JSON.stringify({
         version: 1,
         sequence: this.sequence,
+        pools: [...this.pools],
         counters: [...this.counters],
         application,
       }),
@@ -121,6 +177,21 @@ export class CoordinationStateMachine implements StateMachine {
     const sequence = snapshot.sequence === undefined ? 0 : snapshot.sequence;
     if (!Number.isSafeInteger(sequence) || sequence < 0)
       throw new Error("Invalid sequence snapshot");
+    const pools = new Map<string, Pool>(snapshot.pools ?? []);
+    for (const [name, pool] of pools) {
+      if (
+        typeof name !== "string" ||
+        !name ||
+        !positive(pool.limit) ||
+        !Array.isArray(pool.holders) ||
+        pool.holders.length > pool.limit ||
+        pool.holders.some(
+          (h) =>
+            !positive(h.token) || h.token > sequence || !positive(h.expiresAt),
+        )
+      )
+        throw new Error("Invalid semaphore snapshot");
+    }
     const counters = new Map<string, number>(snapshot.counters);
     for (const [name, value] of counters)
       if (!name || typeof name !== "string" || !Number.isSafeInteger(value))
@@ -129,6 +200,7 @@ export class CoordinationStateMachine implements StateMachine {
       await this.application.applySnapshot(
         Buffer.from(snapshot.application, "base64"),
       );
+    this.pools = pools;
     this.sequence = sequence;
     this.counters = counters;
   }
@@ -148,6 +220,27 @@ export class RaftCoordination {
         "Configure CoordinationStateMachine on every voter and learner",
       );
     return machine;
+  }
+  async acquire(name: string, limit: number, ttl: number) {
+    const now = Date.now();
+    if (!positive(ttl)) throw new RangeError("Invalid permit TTL");
+    const expiresAt = now + ttl;
+    const token = await this.machine.submit(this.node, {
+      op: "acquire",
+      name,
+      limit,
+      now,
+      expiresAt,
+    });
+    return token !== null && Date.now() < expiresAt
+      ? { token, expiresAt }
+      : null;
+  }
+  async release(name: string, token: number) {
+    return (
+      (await this.machine.submit(this.node, { op: "release", name, token })) !==
+      null
+    );
   }
   async nextId() {
     const id = await this.machine.submit(this.node, {

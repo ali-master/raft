@@ -61,3 +61,11 @@ Run `bun run --cwd packages/nest test run test/coordination.spec.ts test/raft.mo
 Call `await service.nextId()` on the leader for a positive safe integer. Each committed allocation advances a cluster-wide sequence independent of mutable counters. The sequence survives snapshots and leader transfer. An exhausted sequence rejects without wrapping. Timed-out requests can leave gaps. Different clusters or restoring an older checkpoint can reuse numbers. If IDs outlive a cluster history, combine them with a unique external generation identifier.
 
 Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "unique IDs"` to check simultaneous allocations, checkpoint round trips and a live leader handover.
+
+## Distributed semaphore
+
+Acquire one of two slots with `const permit = await service.acquire("render", 2, 30000)`. A null result means no usable permit. On success use `permit.token` and `permit.expiresAt` and call `await service.release("render", permit.token)` in a finally block. Duplicate and stale releases return false. Capacity cannot change while any live slot remains. Tokens share the global ID sequence.
+
+TTL is in milliseconds. The leader records time in the log. Expired slots are reclaimed on the next acquisition for that name. Keep clocks synchronized, bound the key space and stop work before expiry. A paused process can keep running after expiry. Protect external resources independently. Do not expose coordination commands to untrusted clients.
+
+Run `bun run --cwd packages/nest test run test/coordination.spec.ts -t "semaphore|permits"` to verify transfer, checkpointing, expiry and stale release.

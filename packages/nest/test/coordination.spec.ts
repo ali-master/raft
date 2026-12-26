@@ -92,3 +92,38 @@ it("continues issuing unique IDs across concurrent callers, checkpoints and lead
     await cluster.close();
   }
 });
+it("enforces semaphore capacity through handoff and ignores stale releases", async () => {
+  const { cluster, service, services, machines } = await setup();
+  try {
+    const first = await service.acquire("jobs", 2, 30000);
+    const second = await service.acquire("jobs", 2, 30000);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(await service.acquire("jobs", 3, 30000)).toBeNull();
+    const copy = new CoordinationStateMachine();
+    const checkpoint = await machines[0]!.getSnapshotData();
+    await copy.applySnapshot(checkpoint);
+    expect(await copy.getSnapshotData()).toEqual(checkpoint);
+    await cluster.nodes[0]!.transferLeadership("test-1");
+    const next = services[1]!;
+    expect(await next.acquire("jobs", 2, 30000)).toBeNull();
+    expect(await next.release("jobs", first!.token)).toBe(true);
+    const third = await next.acquire("jobs", 2, 30000);
+    expect(third!.token).toBeGreaterThan(second!.token);
+    expect(await next.release("jobs", first!.token)).toBe(false);
+    expect(await next.acquire("jobs", 2, 30000)).toBeNull();
+  } finally {
+    await cluster.close();
+  }
+});
+it("reclaims expired permits using leader timestamps", async () => {
+  const { cluster, service } = await setup();
+  try {
+    await expect(service.acquire("jobs", 1, -1)).rejects.toThrow("TTL");
+    await service.acquire("jobs", 1, 10);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await service.acquire("jobs", 1, 5000)).toBeTruthy();
+  } finally {
+    await cluster.close();
+  }
+});
