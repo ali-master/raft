@@ -41,7 +41,7 @@ Build both application images from the repository root with a Docker builder tha
 
 ## Install from npm
 
-Use `npm install @usex/raft@0.1.0` for the core library or `npx @usex/create-raft-app@0.1.0 my-counter` to create a persistent SQLite example. The example uses Node 22.22.3 or later and Bun. For the dashboard, install `@usex/raft-playground` and run `raft-observatory` with Bun and a disposable Redis instance.
+Use `npm install @usex/raft` for the core library or `npx @usex/create-raft-app@latest my-counter` to create a persistent SQLite example. The example uses Node 22.22.3 or later and Bun. For the dashboard, install `@usex/raft-playground` and run `raft-observatory` with Bun and a disposable Redis instance.
 
 ## Quick start
 
@@ -114,6 +114,10 @@ node --test packages/*/check.mjs packages/pack.mjs
 ```
 
 The SDK needs generation before its build produces a client; its standalone test command currently permits zero tests. See its [README](./packages/kv-server-sdk/README.md).
+
+## Publishing
+
+Push a new `vX.Y.Z` tag on a commit from `master` to publish all public workspaces to npm and generate GitHub release notes. Numbered `-alpha.N`, `-beta.N` and `-rc.N` tags publish to `next`. See the [release guide](docs/releases.md) for a dry run, trusted publisher settings and retry instructions.
 
 ## Documentation
 

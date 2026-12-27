@@ -23,6 +23,9 @@ jobs:
       - name: 📦 Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Test release rules
+        run: bun test scripts/release.test.mjs
+
       - name: 🛠 Build project
         run: bun run build
 
